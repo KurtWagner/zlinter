@@ -11,13 +11,13 @@ error Type declaration should be TitleCase [cli/test_cases/declaration_naming/re
     |       ^^^^^^^^^^^^^^
 
 error Type declaration should be TitleCase [cli/test_cases/declaration_naming/regression_132/regression_132.input.zig:13:7] declaration_naming
-  ↳ note resolved declaration is here [<stdlib>/math.zig:800:8]
+  ↳ note resolved declaration is here [<stdlib>/math.zig:770:8]
 
  13 | const badInt = std.math.IntFittingRange(0, 10);
     |       ^^^^^^
 
 error Type declaration should be TitleCase [cli/test_cases/declaration_naming/regression_132/regression_132.input.zig:14:7] declaration_naming
-  ↳ note resolved declaration is here [<stdlib>/math.zig:800:8]
+  ↳ note resolved declaration is here [<stdlib>/math.zig:770:8]
 
  14 | const bad_int = std.math.IntFittingRange(0, 10);
     |       ^^^^^^^

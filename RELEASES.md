@@ -3,9 +3,27 @@
 This document is best effort (possibly incomplete) list of signficant changes
 in `zlinter` between its Zig version branches.
 
-## master / 0.17.x (WIP)
+## master / 0.18.x-dev (WIP)
 
-These notes compare `master` against the `0.16.x` branch.
+These notes compare `master` against the `0.17.x` branch.
+
+### Build integration
+
+* On Zig master (0.18.x-dev), `zlinter.builder` now takes the dependency explicitly:
+  `zlinter.builder(b, b.dependency("zlinter", .{ .optimize = .safe }))`. This replaces the removed
+  `dependencyFromBuildZig` API and selects the exact package instance. Tracy options
+  now belong in the `b.dependency` arguments rather than builder options.
+* Target and optimization also come from the supplied dependency, so the core
+  library, rule modules, and executable use the same settings. `BuilderOptions`
+  and the third builder argument have been removed. **Note:** omitting `.optimize`
+  now silently falls back to Zig's `.debug` default (previously `.ReleaseSafe`)
+  and will cause `zig build --release` to fail with a missing preferred optimization
+  mode error—always specify `.optimize = .safe` (or `.fast`) on the dependency.
+  Leave `.target` unset to run the linter on the host when cross-compiling a project.
+
+## 0.17.x
+
+These notes compare `0.17.x` against the `0.16.x` branch.
 
 ### Build integration
 
@@ -140,7 +158,7 @@ These notes compare `master` against the `0.16.x` branch.
 
 * The rule run function signature changed. In `0.16.x` it received
   `*zlinter.session.LintContext`, `*const zlinter.session.LintDocument`, a
-  general allocator, and run options. On `master` it receives
+  general allocator, and run options. In `0.17.x` it receives
   `*zlinter.session.LintSession`, `*const zlinter.session.LintDocument`, and
   run options.
 * Custom rules should get allocators from `session.runtime`, usually

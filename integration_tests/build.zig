@@ -12,7 +12,8 @@ pub fn build(b: *std.Build) !void {
     const cli_test_step = b.step("cli-test", "Run CLI integration tests");
     test_step.dependOn(cli_test_step);
 
-    const test_cases_path = "cli/test_cases/";
+    const test_cases_path = "cli/test_cases";
+    b.dependOnDirectoryContents(b.path(test_cases_path));
     var test_cases_dir = try std.Io.Dir.cwd().openDir(
         io,
         test_cases_path,
@@ -49,6 +50,10 @@ pub fn build(b: *std.Build) !void {
     defer run_integration_test_steps.deinit(b.allocator);
 
     files: while (try walker.next(io)) |item| {
+        if (item.kind == .directory) {
+            b.dependOnDirectoryContents(b.path(b.pathJoin(&.{ test_cases_path, item.path })));
+            continue :files;
+        }
         if (item.kind != .file) continue :files;
 
         const is_zon_input = std.mem.endsWith(
@@ -135,7 +140,8 @@ pub fn build(b: *std.Build) !void {
     // zig build lint -
     const lint_cmd = b.step("lint", "Lint source code.");
     lint_cmd.dependOn(step: {
-        var builder = zlinter.builder(b, .{ .target = target });
+        const zlinter_dependency = b.dependency("zlinter", .{ .optimize = .safe });
+        var builder = zlinter.builder(b, zlinter_dependency);
         const no_dogs_custom_rule = b.dependency("no_dogs_custom_rule", .{});
         inline for (@typeInfo(zlinter.BuiltinLintRule).@"enum".field_values) |field_value|
             builder.addRule(.{ .builtin = @fromBackingInt(@intCast(field_value)) }, .{});
@@ -158,7 +164,7 @@ fn addFileArgIfExists(b: *std.Build, step: *std.Build.Step.Run, raw_path: []cons
 fn createCompiledUnits(
     b: *std.Build,
     target: std.Build.ResolvedTarget,
-    optimize: std.lang.OptimizeMode,
+    optimize: std.lang.Optimize,
 ) void {
     const sub_module_a = b.createModule(.{
         .root_source_file = b.path("cli/sub_module_a_src/root.zig"),

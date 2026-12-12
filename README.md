@@ -115,7 +115,8 @@ hook it up to a build step, like `zig build lint`:
    const lint_cmd = b.step("lint", "Lint source code.");
    lint_cmd.dependOn(step: {
        // Swap in and out whatever rules you see fit from RULES.md
-       var builder = zlinter.builder(b, .{});
+       const zlinter_dependency = b.dependency("zlinter", .{ .optimize = .safe });
+       var builder = zlinter.builder(b, zlinter_dependency);
        builder.addRule(.{ .builtin = .field_naming }, .{});
        builder.addRule(.{ .builtin = .declaration_naming }, .{});
        builder.addRule(.{ .builtin = .function_naming }, .{});
@@ -127,6 +128,13 @@ hook it up to a build step, like `zig build lint`:
        break :step builder.build();
    });
    ```
+
+The builder takes an explicit `*std.Build.Dependency`, so the caller selects the
+package instance and dependency name. Target, optimization, and profiling are
+configured on that dependency. The linter defaults to the host target, even when
+your project cross-compiles. Configure profiling, for
+example `b.dependency("zlinter", .{ .optimize = .safe, .tracy = true })`; pass options such as
+`.@"tracy-callstack"` there as well.
 
 **3. Run linter:**
 
@@ -154,9 +162,10 @@ so this is not recommended outside of testing zlinters rules for your project:
   const zlinter = @import("zlinter");
   const lint_cmd = b.step("lint", "Lint source code.");
   lint_cmd.dependOn(step: {
-      var builder = zlinter.builder(b, .{});
+      const zlinter_dependency = b.dependency("zlinter", .{ .optimize = .safe });
+      var builder = zlinter.builder(b, zlinter_dependency);
       inline for (@typeInfo(zlinter.BuiltinLintRule).@"enum".field_values) |field_value| {
-          builder.addRule(.{ .builtin = @enumFromInt(field_value) }, .{});
+          builder.addRule(.{ .builtin = @fromBackingInt(@intCast(field_value)) }, .{});
       }
       break :step builder.build();
   });
@@ -393,15 +402,18 @@ zig build lint -- --include src/ android/ --exclude src/generated.zig --rule no_
 
 ### Configure Optimization
 
-`zlinter.builder` accepts `.optimize` (defaults to `.ReleaseSafe`). For example,
+Pass `.optimize` to `b.dependency` to set the optimization for the core library,
+linter executable, and rule modules together. The examples use `.safe`;
+Zig defaults to `.debug` when no optimization is specified. For example,
 
 ```zig
-var builder = zlinter.builder(b, .{.optimize = .ReleaseFast });
+const zlinter_dependency = b.dependency("zlinter", .{ .optimize = .fast });
+var builder = zlinter.builder(b, zlinter_dependency);
 ```
 
-If your project is large it may be worth setting optimize to `.ReleaseFast`. Just keep in mind the first run may be slower as it builds the modules for the first time with the new optimisation.
+If your project is large it may be worth setting optimize to `.fast`. Just keep in mind the first run may be slower as it builds the modules for the first time with the new optimisation.
 
-Since 0.16.x, `.Debug` is significantly slower to run as it uses the debug allocator. Unless you're working on zlinter or a custom rule, it should be avoided.
+Since 0.16.x, `.debug` is significantly slower to run as it uses the debug allocator. Unless you're working on zlinter or a custom rule, it should be avoided.
 
 ### Compile Units
 
@@ -421,7 +433,8 @@ const unit_tests = b.addTest(.{
     .root_module = test_module,
 });
 
-var builder = zlinter.builder(b, .{});
+const zlinter_dependency = b.dependency("zlinter", .{ .optimize = .safe });
+var builder = zlinter.builder(b, zlinter_dependency);
 builder.setCompileUnits(&.{
     .exe,
     .{ .explicit = unit_tests },

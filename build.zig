@@ -1,5 +1,3 @@
-const Self = @This();
-
 pub const BuiltinLintRule = enum {
     field_naming,
     field_ordering,
@@ -52,30 +50,7 @@ const BuiltRule = struct {
 
 const BuildOptions = struct {
     target: std.Build.ResolvedTarget,
-    optimize: std.lang.OptimizeMode,
-    tracy: bool = false,
-    tracy_callstack: bool = false,
-    tracy_allocation: bool = false,
-    tracy_callstack_depth: u32 = 10,
-};
-
-pub const BuilderOptions = struct {
-    /// You should never need to set this. Defaults to native host.
-    target: ?std.Build.ResolvedTarget = null,
-
-    /// Optimisation to build zlinter at.
-    ///
-    /// `.Debug` is cheaper up-front but much slower to run. Only use
-    /// `.Debug` for linter development purposes.
-    ///
-    /// For enormous projects consider using `.ReleaseFast`.
-    optimize: std.lang.OptimizeMode = .ReleaseSafe,
-
-    /// Enable Tracy integration using the pinned Tracy 0.13.1 dependency.
-    tracy: bool = false,
-    tracy_callstack: bool = false,
-    tracy_allocation: bool = false,
-    tracy_callstack_depth: u32 = 10,
+    optimize: std.lang.Optimize,
 };
 
 /// Limit what compiled units are utilised in resolving import graphs.
@@ -94,22 +69,20 @@ pub const CompileUnitSelector = union(enum) {
     explicit: *std.Build.Step.Compile,
 };
 
-/// Create a step builder for zlinter
-pub fn builder(b: *std.Build, options: BuilderOptions) StepBuilder {
+/// Create a step builder using the caller-selected zlinter dependency instance.
+pub fn builder(b: *std.Build, dependency: *std.Build.Dependency) StepBuilder {
+    const module = dependency.module("zlinter");
     return .{
         .rules = .empty,
         .exclude = .empty,
         .include = .empty,
         .compile_units = .empty,
         .options = .{
-            .optimize = options.optimize,
-            .target = options.target orelse b.graph.host,
-            .tracy = options.tracy,
-            .tracy_callstack = options.tracy_callstack,
-            .tracy_allocation = options.tracy_allocation,
-            .tracy_callstack_depth = options.tracy_callstack_depth,
+            .optimize = module.optimize.?,
+            .target = module.resolved_target.?,
         },
         .b = b,
+        .dependency = dependency,
     };
 }
 
@@ -132,6 +105,7 @@ const StepBuilder = struct {
     compile_units: std.ArrayList(CompileUnitSelector),
     options: BuildOptions,
     b: *std.Build,
+    dependency: *std.Build.Dependency,
 
     pub fn addRule(
         self: *StepBuilder,
@@ -144,14 +118,11 @@ const StepBuilder = struct {
             arena,
             buildRule(
                 self.b,
+                self.dependency,
                 source,
                 .{
                     .optimize = self.options.optimize,
                     .target = self.options.target,
-                    .tracy = self.options.tracy,
-                    .tracy_callstack = self.options.tracy_callstack,
-                    .tracy_allocation = self.options.tracy_allocation,
-                    .tracy_callstack_depth = self.options.tracy_callstack_depth,
                 },
                 config,
             ),
@@ -178,12 +149,7 @@ const StepBuilder = struct {
                     .target = self.options.target,
                     .zlinter_import = .{
                         .name = "zlinter",
-                        .module = self.b.dependencyFromBuildZig(Self, .{
-                            .tracy = self.options.tracy,
-                            .@"tracy-callstack" = self.options.tracy_callstack,
-                            .@"tracy-allocation" = self.options.tracy_allocation,
-                            .@"tracy-callstack-depth" = self.options.tracy_callstack_depth,
-                        }).module("zlinter"),
+                        .module = self.dependency.module("zlinter"),
                     },
                 },
                 config,
@@ -284,17 +250,7 @@ const StepBuilder = struct {
         return buildStep(
             b,
             self.rules.items,
-            .{
-                .dependency = b.dependencyFromBuildZig(
-                    Self,
-                    .{
-                        .tracy = self.options.tracy,
-                        .@"tracy-callstack" = self.options.tracy_callstack,
-                        .@"tracy-allocation" = self.options.tracy_allocation,
-                        .@"tracy-callstack-depth" = self.options.tracy_callstack_depth,
-                    },
-                ),
-            },
+            .{ .dependency = self.dependency },
             self.include.items,
             self.exclude.items,
             if (self.compile_units.items.len > 0) self.compile_units.items else null,
@@ -304,7 +260,7 @@ const StepBuilder = struct {
 };
 
 /// zlinters own build file for running its tests and itself on itself
-pub fn build(b: *std.Build) void {
+pub fn build(b: *std.Build) !void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
     const test_coverage = b.option(bool, "coverage", "Generate a coverage report with kcov");
@@ -313,7 +269,7 @@ pub fn build(b: *std.Build) void {
     const tracy_callstack = b.option(bool, "tracy-callstack", "Include callstack information with Tracy data. Does nothing if -Dtracy is not provided. Default: false") orelse false;
     const tracy_allocation = b.option(bool, "tracy-allocation", "Include allocation information with Tracy data. Does nothing if -Dtracy is not provided. Default: false") orelse false;
     const tracy_callstack_depth = b.option(u32, "tracy-callstack-depth", "Declare callstack depth for Tracy data. Does nothing if -Dtracy-callstack is not provided. Default: 10") orelse 10;
-    const tracy_module = createTracyModule(b, .{
+    const tracy_module = try createTracyModule(b, .{
         .target = target,
         .optimize = optimize,
         .tracy = tracy,
@@ -404,9 +360,10 @@ pub fn build(b: *std.Build) void {
     // ------------------------------------------------------------------------
     // zig build test
     // ------------------------------------------------------------------------
-    const kcov_bin = b.findProgram(
-        .{ .names = &.{"kcov"} },
-    ) orelse "kcov";
+    const kcov_bin = if (test_coverage orelse false)
+        b.findProgram(.{ .names = &.{"kcov"} }) orelse "kcov"
+    else
+        "kcov";
     const merge_coverage = std.Build.Step.Run.create(b, "Unit test coverage");
     merge_coverage.rename_step_with_output_arg = false;
     merge_coverage.addArgs(&.{ kcov_bin, "--merge" });
@@ -509,7 +466,7 @@ pub fn build(b: *std.Build) void {
                 .cpu_arch = .wasm32,
                 .os_tag = .freestanding,
             }),
-            .optimize = .ReleaseSmall,
+            .optimize = .small,
         }),
     });
     wasm_exe.entry = .disabled;
@@ -524,13 +481,19 @@ pub fn build(b: *std.Build) void {
         .install_subdir = "website",
     });
 
-    const write_file = b.addWriteFiles();
-    const write_index_html = write_file.add(
-        "website/explorer/index.html",
-        readHtmlTemplate(b, "website/explorer/index.template.html") catch @panic("OOM"),
-    );
+    const website_html_run = b.addRunArtifact(b.addExecutable(.{
+        .name = "build_website_html",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("build_website_html.zig"),
+            .target = b.graph.host,
+            .optimize = .debug,
+        }),
+    }));
+    website_html_run.has_side_effects = true;
+    website_html_run.addFileArg(b.path("website/explorer/index.template.html"));
+    const generated_index_html = website_html_run.addOutputFileArg("index.html");
     const install_index_html = b.addInstallFile(
-        write_index_html,
+        generated_index_html,
         "website/explorer/index.html",
     );
 
@@ -573,11 +536,7 @@ pub fn build(b: *std.Build) void {
             null,
             .{
                 .target = target,
-                .optimize = if (tracy) .ReleaseSafe else .Debug,
-                .tracy = tracy,
-                .tracy_callstack = tracy_callstack,
-                .tracy_allocation = tracy_allocation,
-                .tracy_callstack_depth = tracy_callstack_depth,
+                .optimize = optimize,
             },
         );
     });
@@ -592,7 +551,7 @@ pub fn build(b: *std.Build) void {
             .root_module = b.createModule(.{
                 .root_source_file = b.path("build_docs.zig"),
                 .target = b.graph.host,
-                .optimize = .Debug,
+                .optimize = .debug,
             }),
         }));
         doc_build_run.addDirectoryArg(b.path("src/rules"));
@@ -734,13 +693,13 @@ fn createTracyModule(
     b: *std.Build,
     options: struct {
         target: std.Build.ResolvedTarget,
-        optimize: std.lang.OptimizeMode,
+        optimize: std.lang.Optimize,
         tracy: bool,
         tracy_callstack: bool,
         tracy_allocation: bool,
         tracy_callstack_depth: u32,
     },
-) *std.Build.Module {
+) error{LazyDependencyNeeded}!*std.Build.Module {
     const tracy_options = b.addOptions();
     tracy_options.addOption(bool, "enable_tracy", options.tracy);
     tracy_options.addOption(bool, "enable_tracy_callstack", options.tracy and options.tracy_callstack);
@@ -761,10 +720,10 @@ fn createTracyModule(
 
     if (!options.tracy) return tracy_module;
 
-    const tracy_dependency = b.dependencyLazy("tracy", .{
+    const tracy_dependency = try b.dependencyLazy("tracy", .{
         .target = options.target,
-        .optimize = .ReleaseFast,
-    }) catch return tracy_module;
+        .optimize = .fast,
+    });
 
     tracy_module.addCMacro("TRACY_ENABLE", "1");
     if (!options.tracy_callstack) {
@@ -795,23 +754,14 @@ fn checkNoNameCollision(comptime name: []const u8) []const u8 {
 
 fn buildRule(
     b: *std.Build,
+    zlinter_dependency: *std.Build.Dependency,
     comptime source: BuildRuleSource,
     options: struct {
         target: std.Build.ResolvedTarget,
-        optimize: std.lang.OptimizeMode,
-        tracy: bool,
-        tracy_callstack: bool,
-        tracy_allocation: bool,
-        tracy_callstack_depth: u32,
+        optimize: std.lang.Optimize,
     },
     config: anytype,
 ) BuiltRule {
-    const zlinter_dependency = b.dependencyFromBuildZig(@This(), .{
-        .tracy = options.tracy,
-        .@"tracy-callstack" = options.tracy_callstack,
-        .@"tracy-allocation" = options.tracy_allocation,
-        .@"tracy-callstack-depth" = options.tracy_callstack_depth,
-    });
     const zlinter_import = std.Build.Module.Import{
         .name = "zlinter",
         .module = zlinter_dependency.module("zlinter"),
@@ -849,7 +799,7 @@ fn buildCustomRule(
     path: std.Build.LazyPath,
     options: struct {
         target: std.Build.ResolvedTarget,
-        optimize: std.lang.OptimizeMode,
+        optimize: std.lang.Optimize,
         zlinter_import: std.Build.Module.Import,
     },
     config: anytype,
@@ -873,7 +823,7 @@ fn buildBuiltinRule(
     rule: BuiltinLintRule,
     options: struct {
         target: std.Build.ResolvedTarget,
-        optimize: std.lang.OptimizeMode,
+        optimize: std.lang.Optimize,
         zlinter_dependency: ?*std.Build.Dependency = null,
         zlinter_import: std.Build.Module.Import,
     },
@@ -908,7 +858,7 @@ fn createRulesBuiltinStep(
         .root_module = b.createModule(.{
             .root_source_file = root_source_path,
             .target = b.graph.host,
-            .optimize = .Debug,
+            .optimize = .debug,
         }),
     }));
 
@@ -958,60 +908,5 @@ fn createLintBuiltinModule(
     return module;
 }
 
-fn readHtmlTemplate(b: *std.Build, path: []const u8) ![]const u8 {
-    const rules_path = try b.root.join(b.allocator, path);
-
-    const io = b.graph.io;
-    var file = try rules_path.root_dir.handle.openFile(io, rules_path.subPathOrDot(), .{});
-    defer file.close(io);
-
-    var file_buffer: [1024]u8 = undefined;
-    var file_reader = file.reader(b.graph.io, &file_buffer);
-
-    var out: std.Io.Writer.Allocating = .init(b.allocator);
-    defer out.deinit();
-
-    var template_name_buffer: [32]u8 = undefined; // must be big enough for template names (e.g., build_template)
-    var template_name: std.Io.Writer.Allocating = .initOwnedSlice(b.allocator, &template_name_buffer);
-    defer template_name.deinit();
-
-    if (file_reader.getSize()) |size| {
-        try out.ensureTotalCapacity(size);
-    } else |_| {
-        // Ignore.
-    }
-
-    const timestamp = std.Io.Clock.real.now(b.graph.io);
-    const build_timestamp = b.fmt("{d}", .{@divTrunc(timestamp.nanoseconds, std.time.ns_per_ms)});
-    const zig_version = zig_version_string;
-
-    while (true)
-        if (file_reader.interface.streamDelimiter(&out.writer, '{')) |_| {
-            file_reader.interface.toss(1); // Toss '{'
-
-            if (file_reader.interface.streamDelimiter(&template_name.writer, '}')) |_| {
-                defer template_name.clearRetainingCapacity();
-
-                if (std.mem.eql(u8, template_name.written(), "zig_version")) {
-                    try out.writer.writeAll(zig_version);
-                } else if (std.mem.eql(u8, template_name.written(), "build_timestamp")) {
-                    try out.writer.writeAll(build_timestamp);
-                } else {
-                    std.log.err("Unable to handle template: {s}", .{template_name.written()});
-                    @panic("Invalid template");
-                }
-                file_reader.interface.toss(1); // Toss '}'
-            } else |_| {
-                @panic("Invalid template: Unable to find closing }");
-            }
-        } else |e| switch (e) {
-            error.EndOfStream => break,
-            else => return e,
-        };
-
-    return try out.toOwnedSlice();
-}
-
 const std = @import("std");
-const zig_version_string = @import("builtin").zig_version_string;
 pub const version = @import("./src/lib/version.zig");
