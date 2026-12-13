@@ -8,7 +8,7 @@ pub const ExitCode = enum(u8) {
     /// A lint problem with severity error is found (i.e., fixable by user)
     lint_error = 2,
 
-    /// An error in the usage of zlinter occured. e.g., an incorrect flag (i.e., fixable by user)
+    /// An error in the usage of zlinter occurred. e.g., an incorrect flag (i.e., fixable by user)
     usage_error = 3,
 
     pub inline fn int(self: ExitCode) u8 {
