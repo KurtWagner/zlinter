@@ -20,14 +20,40 @@ const trailing_character = "\u2060";
 
     function parse(source) {
         return wasmPromise
-            .then(({ memory, parse }) => {
+            .then(({ memory, alloc, free, parse, resultPtr, freeResult }) => {
                 const encodedInput = (new TextEncoder()).encode(source);
-                const arrayInput = new Uint8Array(memory.buffer, 0, encodedInput.length);
-                arrayInput.set(encodedInput, 0);
+                const inputLen = encodedInput.length;
+                const inputPtr = inputLen > 0 ? alloc(inputLen) : 0;
+                if (inputLen > 0 && inputPtr === 0) {
+                    throw new Error("WASM out of memory allocating input buffer");
+                }
 
-                const outLen = parse(arrayInput.byteOffset, encodedInput.length);
-                const jsonStr = (new TextDecoder()).decode(new Uint8Array(memory.buffer, 0, outLen));
-                return JSON.parse(jsonStr);
+                try {
+                    if (inputLen > 0) {
+                        new Uint8Array(memory.buffer, inputPtr, inputLen).set(encodedInput);
+                    }
+
+                    const outLen = parse(inputPtr, inputLen);
+                    if (outLen === 0) {
+                        throw new Error("Failed to parse Zig source (WASM error or out of memory)");
+                    }
+                    const outPtr = resultPtr();
+                    if (outPtr === 0) {
+                        throw new Error("WASM parse returned null output buffer");
+                    }
+
+                    try {
+                        // Re-read memory.buffer after parse() in case WASM linear memory grew.
+                        const jsonStr = (new TextDecoder()).decode(new Uint8Array(memory.buffer, outPtr, outLen));
+                        return JSON.parse(jsonStr);
+                    } finally {
+                        freeResult();
+                    }
+                } finally {
+                    if (inputLen > 0) {
+                        free(inputPtr, inputLen);
+                    }
+                }
             });
     }
 

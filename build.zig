@@ -357,6 +357,16 @@ pub fn build(b: *std.Build) !void {
         .use_llvm = test_coverage,
     });
 
+    const wasm_unit_tests_exe = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/exe/wasm.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{zlinter_import},
+        }),
+        .use_llvm = test_coverage,
+    });
+
     // ------------------------------------------------------------------------
     // zig build test
     // ------------------------------------------------------------------------
@@ -395,30 +405,39 @@ pub fn build(b: *std.Build) !void {
 
     const unit_test_step = b.step("unit-test", "Run unit tests");
     if (test_coverage orelse false) {
-        const cover_run = std.Build.Step.Run.create(b, "Unit test coverage");
-        cover_run.addArgs(&.{ kcov_bin, "--clean" });
-        cover_run.addDirectoryArg2(b.path("src"), .{
-            .prefix = "--include-pattern=",
-            .make_absolute = true,
-        });
-        merge_coverage.addDirectoryArg(cover_run.addOutputDirectoryArg("unit_test_coverage"));
-        cover_run.addArtifactArg(unit_tests_exe);
-
-        const cli_cover_run = std.Build.Step.Run.create(b, "Unit test coverage");
-        cli_cover_run.addArgs(&.{ kcov_bin, "--clean" });
-        cli_cover_run.addDirectoryArg2(b.path("src"), .{
-            .prefix = "--include-pattern=",
-            .make_absolute = true,
-        });
-        merge_coverage.addDirectoryArg(cli_cover_run.addOutputDirectoryArg("cli_unit_test_coverage"));
-        cli_cover_run.addArtifactArg(cli_unit_tests_exe);
+        addCoverRun(
+            b,
+            kcov_bin,
+            merge_coverage,
+            unit_tests_exe,
+            "Lib unit test coverage",
+            "unit_test_coverage",
+        );
+        addCoverRun(
+            b,
+            kcov_bin,
+            merge_coverage,
+            cli_unit_tests_exe,
+            "Exe unit test coverage",
+            "cli_unit_test_coverage",
+        );
+        addCoverRun(
+            b,
+            kcov_bin,
+            merge_coverage,
+            wasm_unit_tests_exe,
+            "Wasm unit test coverage",
+            "wasm_unit_test_coverage",
+        );
 
         unit_test_step.dependOn(&install_coverage.step);
     } else {
         const run_unit_tests = b.addRunArtifact(unit_tests_exe);
         const run_cli_unit_tests = b.addRunArtifact(cli_unit_tests_exe);
+        const run_wasm_unit_tests = b.addRunArtifact(wasm_unit_tests_exe);
         unit_test_step.dependOn(&run_unit_tests.step);
         unit_test_step.dependOn(&run_cli_unit_tests.step);
+        unit_test_step.dependOn(&run_wasm_unit_tests.step);
     }
 
     for (rule_imports) |rule_import| {
@@ -906,6 +925,24 @@ fn createLintBuiltinModule(
     }
 
     return module;
+}
+
+fn addCoverRun(
+    b: *std.Build,
+    kcov_bin: []const u8,
+    merge: *std.Build.Step.Run,
+    exe: *std.Build.Step.Compile,
+    step_name: []const u8,
+    output_dir_name: []const u8,
+) void {
+    const cover_run = std.Build.Step.Run.create(b, step_name);
+    cover_run.addArgs(&.{ kcov_bin, "--clean" });
+    cover_run.addDirectoryArg2(b.path("src"), .{
+        .prefix = "--include-pattern=",
+        .make_absolute = true,
+    });
+    merge.addDirectoryArg(cover_run.addOutputDirectoryArg(output_dir_name));
+    cover_run.addArtifactArg(exe);
 }
 
 const std = @import("std");
