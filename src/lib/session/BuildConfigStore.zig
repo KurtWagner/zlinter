@@ -51,10 +51,10 @@ pub fn resolve(
     defer zone.end();
 
     const io = self.runtime.io;
+    const gpa = self.runtime.gpa;
     const session_arena = self.runtime.sessionArena();
 
-    // 2x as we use it for generating two paths.
-    var fba_buffer: [std.Io.Dir.max_path_bytes * 2]u8 = undefined;
+    var fba_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
     var fba: std.heap.FixedBufferAllocator = .init(&fba_buffer);
 
     const normal_path = std.Io.Dir.path.resolve(
@@ -88,7 +88,7 @@ pub fn resolve(
 
     const config_path = files.resolveBuildConfigurationPath(
         io,
-        fba.allocator(),
+        gpa,
         self.runtime.zig_exe,
         build_root_path,
     ) catch |e| switch (e) {
@@ -102,6 +102,7 @@ pub fn resolve(
             return error.ResolutionError;
         },
     };
+    defer gpa.free(config_path);
 
     var file = std.Io.Dir.cwd().openFile(
         io,
