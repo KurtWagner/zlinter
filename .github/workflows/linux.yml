@@ -22,9 +22,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: "Checkout repo"
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: "Setup zig environment"
-        uses: mlugg/setup-zig@v2
+        uses: xyzzylabs/setup-zig@v1.0.8
         with:
           version: master
       - name: "Run unit tests"
