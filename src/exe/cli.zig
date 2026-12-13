@@ -95,39 +95,112 @@ fn resolveFilesToLint(
     );
     defer dir.close(runtime.io);
 
-    const lint_files = try zlinter.files.allocLintFiles(
+    return resolveFilesToLintInDir(
         runtime.io,
+        runtime.sessionArena(),
+        dir,
+        args,
+    );
+}
+
+fn resolveFilesToLintInDir(
+    io: std.Io,
+    arena: std.mem.Allocator,
+    dir: std.Io.Dir,
+    args: zlinter.Args,
+) ![]zlinter.files.LintFile {
+    const lint_files = try zlinter.files.allocLintFiles(
+        io,
         dir,
         // User include paths supersede build configured includes/excludes.
         args.include_paths orelse args.build_include_paths orelse null,
-        runtime.sessionArena(),
+        arena,
     );
 
     if (try zlinter.files.buildExcludesIndex(
-        runtime.io,
-        runtime.sessionArena(),
+        io,
+        arena,
         dir,
         args,
     )) |*index| {
         defer @constCast(index).deinit();
 
         for (lint_files) |*file|
-            file.excluded = index.contains(file.abs_path);
+            file.excluded = file.excluded or index.contains(file.abs_path);
     }
 
     if (try zlinter.files.buildFilterIndex(
-        runtime.io,
-        runtime.sessionArena(),
+        io,
+        arena,
         dir,
         args,
     )) |*index| {
         defer @constCast(index).deinit();
 
         for (lint_files) |*file|
-            file.excluded = !index.contains(file.abs_path);
+            file.excluded = file.excluded or !index.contains(file.abs_path);
     }
 
     return lint_files;
+}
+
+test "resolveFilesToLintInDir preserves excludes when filter is set" {
+    var tmp_dir = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp_dir.cleanup();
+
+    try zlinter.testing.createFiles(tmp_dir.dir, @constCast(&[_][]const u8{
+        zlinter.testing.paths.posix("src/keep.zig"),
+        zlinter.testing.paths.posix("src/user_excluded.zig"),
+        zlinter.testing.paths.posix("src/build_excluded.zig"),
+        zlinter.testing.paths.posix("other/unfiltered.zig"),
+    }));
+
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+
+    var args = zlinter.Args.testDefault();
+    args.exclude_paths = @constCast(&[_][]const u8{
+        zlinter.testing.paths.posix("src/user_excluded.zig"),
+    });
+    args.build_exclude_paths = @constCast(&[_][]const u8{
+        zlinter.testing.paths.posix("src/build_excluded.zig"),
+    });
+    args.filter_paths = @constCast(&[_][]const u8{
+        zlinter.testing.paths.posix("src"),
+    });
+
+    const lint_files = try resolveFilesToLintInDir(
+        std.testing.io,
+        arena.allocator(),
+        tmp_dir.dir,
+        args,
+    );
+    try std.testing.expectEqual(@as(usize, 4), lint_files.len);
+
+    var found_keep = false;
+    var found_user_excluded = false;
+    var found_build_excluded = false;
+    var found_unfiltered = false;
+
+    for (lint_files) |file|
+        if (std.mem.endsWith(u8, file.abs_path, zlinter.testing.paths.posix("src/keep.zig"))) {
+            found_keep = true;
+            try std.testing.expect(!file.excluded);
+        } else if (std.mem.endsWith(u8, file.abs_path, zlinter.testing.paths.posix("src/user_excluded.zig"))) {
+            found_user_excluded = true;
+            try std.testing.expect(file.excluded);
+        } else if (std.mem.endsWith(u8, file.abs_path, zlinter.testing.paths.posix("src/build_excluded.zig"))) {
+            found_build_excluded = true;
+            try std.testing.expect(file.excluded);
+        } else if (std.mem.endsWith(u8, file.abs_path, zlinter.testing.paths.posix("other/unfiltered.zig"))) {
+            found_unfiltered = true;
+            try std.testing.expect(file.excluded);
+        };
+
+    try std.testing.expect(found_keep);
+    try std.testing.expect(found_user_excluded);
+    try std.testing.expect(found_build_excluded);
+    try std.testing.expect(found_unfiltered);
 }
 
 test {
