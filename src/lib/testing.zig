@@ -92,6 +92,7 @@ pub fn initFakeContext(
         .io = io,
         .verbose = false,
         .args = fake_args,
+        .gpa = arena,
         .session_arena = session_arena,
         .file_arena = file_arena_allocator,
         .rule_arena = rule_arena_allocator,

@@ -318,8 +318,6 @@ pub const LspServer = struct {
 
         self.lint_config_store.index(
             self.runtime.io,
-            // TODO: We need to think about how we refresh this whemn files change
-            self.runtime.sessionArena(),
             std.Io.Dir.path.dirname(abs_path).?,
             std.Io.Dir.cwd(),
         ) catch |e| {

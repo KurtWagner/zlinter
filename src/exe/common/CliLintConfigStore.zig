@@ -2,16 +2,23 @@ const CliLintConfigStore = @This();
 
 pub const LintConfigId = u32;
 
-/// Points to the base config, should alwaus be zero but tracking anyway for completeness.
-base_config_id: LintConfigId,
+/// General-purpose allocator backing `configs_arena` and the backing storage for
+/// `configs` and `config_by_dir_abs_path`. Parsed config contents and map keys
+/// live in `configs_arena`.
+gpa: std.mem.Allocator,
 
-/// Indexed bu config index/id, contents of LintConfig allocated with corresponding indexed arena.
+/// Single arena owning all indexed `zlinter.zon` configs and their directory path keys.
+/// Resetting this arena reclaims indexed config memory while keeping `base_rule_configs` intact.
+configs_arena: std.heap.ArenaAllocator,
+
+/// Borrowed/externally owned base rule configs (must outlive the store), used as
+/// fallback when no directory `zlinter.zon` overrides a rule.
+base_rule_configs: []const *anyopaque,
+
+/// Indexed by `LintConfigId`, contents allocated from `configs_arena`.
 configs: std.ArrayList(LintConfig),
 
-/// Indexed by config index/id, contains arena used to allocate the config
-arenas: std.ArrayList(std.heap.ArenaAllocator),
-
-/// Index of dir absolute path to resolved config id (if any)
+/// Index of dir absolute path (allocated from `configs_arena`) to resolved config id (if any).
 config_by_dir_abs_path: std.StringHashMapUnmanaged(?LintConfigId),
 rules: []const LintRule,
 
@@ -29,39 +36,30 @@ pub fn store(self: *CliLintConfigStore) zlinter.session.LintConfigStore {
 }
 
 pub fn init(
-    arena: std.mem.Allocator,
+    gpa: std.mem.Allocator,
     base_rule_configs: []const *anyopaque,
     rules: []const LintRule,
 ) CliLintConfigStore {
-    var self: CliLintConfigStore = .{
+    return .{
+        .gpa = gpa,
+        .configs_arena = .init(gpa),
+        .base_rule_configs = base_rule_configs,
         .configs = .empty,
-        .arenas = .empty,
         .config_by_dir_abs_path = .empty,
-        .base_config_id = 0,
         .rules = rules,
     };
+}
 
-    var base_arena: std.heap.ArenaAllocator = .init(arena);
-
-    const rule_configs: []*anyopaque = base_arena.allocator().alloc(
-        *anyopaque,
-        base_rule_configs.len,
-    ) catch @panic("OOM");
-    @memcpy(rule_configs, base_rule_configs);
-
-    self.configs.append(arena, LintConfig{
-        .rule_configs = rule_configs,
-        .rule_configs_on = std.bit_set.Dynamic.initFull(base_arena.allocator(), base_rule_configs.len) catch @panic("OOM"),
-    }) catch @panic("OOM");
-    self.arenas.append(arena, base_arena) catch @panic("OOM");
-
-    return self;
+pub fn deinit(self: *CliLintConfigStore) void {
+    self.configs_arena.deinit();
+    self.configs.deinit(self.gpa);
+    self.config_by_dir_abs_path.deinit(self.gpa);
+    self.* = undefined;
 }
 
 pub fn index(
     ptr: *anyopaque,
     io: std.Io,
-    arena: std.mem.Allocator,
     dir_abs_path: []const u8,
     cwd: std.Io.Dir,
 ) error{InvalidLintConfig}!void {
@@ -76,9 +74,11 @@ pub fn index(
     );
     if (normalized_slice.len == 0) return;
 
+    const configs_arena = self.configs_arena.allocator();
+
     // We only make a copy for key indexing if we need to index part of the
-    // path, in which case we make a copy of it and base all slices keys
-    // off it in memory stored in the arena.
+    // path, in which case we make a copy of it and base all slice keys
+    // off it in memory stored in `configs_arena`.
     var maybe_normalized_copy: ?[]const u8 = null;
 
     for (normalized_slice, 0..) |c, i| {
@@ -86,10 +86,9 @@ pub fn index(
 
         if (self.needsIndexing(normalized_slice[0..i])) {
             if (maybe_normalized_copy == null)
-                maybe_normalized_copy = arena.dupe(u8, normalized_slice) catch @panic("OOM");
+                maybe_normalized_copy = configs_arena.dupe(u8, normalized_slice) catch @panic("OOM");
             try self.insertIntoIndex(
                 io,
-                arena,
                 maybe_normalized_copy.?[0..i],
                 cwd,
             );
@@ -97,10 +96,9 @@ pub fn index(
     }
     if (self.needsIndexing(normalized_slice[0..])) {
         if (maybe_normalized_copy == null)
-            maybe_normalized_copy = arena.dupe(u8, normalized_slice) catch @panic("OOM");
+            maybe_normalized_copy = configs_arena.dupe(u8, normalized_slice) catch @panic("OOM");
         try self.insertIntoIndex(
             io,
-            arena,
             maybe_normalized_copy.?[0..],
             cwd,
         );
@@ -121,7 +119,6 @@ fn needsIndexing(
 fn insertIntoIndex(
     self: *CliLintConfigStore,
     io: std.Io,
-    arena: std.mem.Allocator,
     dir_abs_sub_path: []const u8,
     cwd: std.Io.Dir,
 ) error{InvalidLintConfig}!void {
@@ -130,17 +127,17 @@ fn insertIntoIndex(
     std.log.info("Index zlinter config: '{s}'", .{dir_abs_sub_path});
     if (try LintConfig.tryLoad(
         io,
-        arena,
+        self.configs_arena.allocator(),
         cwd,
         dir_abs_sub_path,
         self.rules,
     )) |config| {
         const config_id: LintConfigId = @intCast(self.configs.items.len);
-        self.configs.append(arena, config) catch @panic("OOM");
+        self.configs.append(self.gpa, config) catch @panic("OOM");
         self
             .config_by_dir_abs_path
             .putNoClobber(
-            arena,
+            self.gpa,
             dir_abs_sub_path,
             config_id,
         ) catch @panic("OOM");
@@ -148,7 +145,7 @@ fn insertIntoIndex(
         self
             .config_by_dir_abs_path
             .putNoClobber(
-            arena,
+            self.gpa,
             dir_abs_sub_path,
             null,
         ) catch @panic("OOM");
@@ -189,11 +186,15 @@ pub fn lookup(
             }
         };
     std.log.info("No zlinter.zon for {s}", .{dir_abs_path});
-    return self.configs.items[self.base_config_id].rule_configs[@backingInt(rule_idx)];
+    return self.base_rule_configs[@backingInt(rule_idx)];
 }
 
-pub fn getConfig(self: *const CliLintConfigStore, config_id: LintConfigId, rule_idx: RuleIndex) *anyopaque {
-    return self.configs.items[config_id].rule_configs[@backingInt(rule_idx)];
+pub fn reset(ptr: *anyopaque) void {
+    const self: *CliLintConfigStore = @ptrCast(@alignCast(ptr));
+
+    self.configs.clearRetainingCapacity();
+    self.config_by_dir_abs_path.clearRetainingCapacity();
+    _ = self.configs_arena.reset(.retain_capacity);
 }
 
 fn configByDir(self: *const CliLintConfigStore, dir_abs_path: []const u8) ?LintConfigId {
@@ -201,7 +202,7 @@ fn configByDir(self: *const CliLintConfigStore, dir_abs_path: []const u8) ?LintC
 }
 
 const LintConfig = struct {
-    const max_config_size_bytes = 10 * 1025;
+    const max_config_size_bytes = 10 * 1024;
 
     rule_configs: []const *anyopaque,
     rule_configs_on: std.bit_set.Dynamic,
@@ -304,9 +305,6 @@ const LintConfig = struct {
 };
 
 test "CliLintConfigStore.index errors on malformed zlinter.zon" {
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-
     var tmp_dir = std.testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
@@ -325,16 +323,16 @@ test "CliLintConfigStore.index errors on malformed zlinter.zon" {
     )];
 
     var cli_store = CliLintConfigStore.init(
-        arena.allocator(),
+        std.testing.allocator,
         lint_builtin.rule_configs[0..],
         lint_builtin.rules[0..],
     );
+    defer cli_store.deinit();
     var config_store = cli_store.store();
     try std.testing.expectError(
         error.InvalidLintConfig,
         config_store.index(
             std.testing.io,
-            arena.allocator(),
             dir_abs_path,
             std.Io.Dir.cwd(),
         ),
@@ -342,9 +340,6 @@ test "CliLintConfigStore.index errors on malformed zlinter.zon" {
 }
 
 test "CliLintConfigStore.index errors when zlinter.zon is not readable as a file" {
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-
     var tmp_dir = std.testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
@@ -361,82 +356,99 @@ test "CliLintConfigStore.index errors when zlinter.zon is not readable as a file
     )];
 
     var cli_store = CliLintConfigStore.init(
-        arena.allocator(),
+        std.testing.allocator,
         lint_builtin.rule_configs[0..],
         lint_builtin.rules[0..],
     );
+    defer cli_store.deinit();
     var config_store = cli_store.store();
 
     try std.testing.expectError(
         error.InvalidLintConfig,
         config_store.index(
             std.testing.io,
-            arena.allocator(),
             dir_abs_path,
             std.Io.Dir.cwd(),
         ),
     );
 }
 
-pub fn reset(ptr: *anyopaque) void {
-    const self: *CliLintConfigStore = @ptrCast(@alignCast(ptr));
+test "CliLintConfigStore.reset clears indexed configs and restores base fallback" {
+    var tmp_dir = std.testing.tmpDir(.{});
+    defer tmp_dir.cleanup();
 
-    const base_config = self.configs.items[self.base_config_id];
+    try tmp_dir.dir.createDirPath(std.testing.io, "nested");
+    try zlinter.testing.writeFile(
+        tmp_dir.dir,
+        "nested/zlinter.zon",
+        \\.{
+        \\    .rules = .{
+        \\        .no_inferred_error_unions = .{
+        \\            .severity = .warning,
+        \\            .allow_private = false,
+        \\            .allow_anyerror = false,
+        \\        },
+        \\    },
+        \\}
+        ,
+    );
 
-    for (0..self.configs.items.len) |i|
-        if (i != self.base_config_id)
-            self.arenas.items[i].deinit();
-
-    // These are owned by an overrarching arena (not the arenas associated with the configs)
-    self.configs.clearRetainingCapacity();
-    self.config_by_dir_abs_path.clearRetainingCapacity();
-
-    // Plonk base config back in place
-    self.configs.appendAssumeCapacity(base_config);
-    self.base_config_id = 0;
-}
-
-test "CliLintConfigStore.reset keeps only the base config" {
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
+    var dir_abs_path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const dir_abs_path = dir_abs_path_buffer[0..try tmp_dir.dir.realPathFile(
+        std.testing.io,
+        "nested",
+        &dir_abs_path_buffer,
+    )];
 
     var cli_store = CliLintConfigStore.init(
-        arena.allocator(),
+        std.testing.allocator,
         lint_builtin.rule_configs[0..],
         lint_builtin.rules[0..],
     );
-    const base_config = cli_store.configs.items[0];
+    defer cli_store.deinit();
+    var config_store = cli_store.store();
 
-    // Insert a fake configuration so the count is up by 1
-    var config_arena: std.heap.ArenaAllocator = .init(arena.allocator());
-    const rule_configs = try config_arena.allocator().alloc(
-        *anyopaque,
-        lint_builtin.rule_configs.len,
+    const rule_idx: RuleIndex = @fromBackingInt(@intCast(std.meta.fieldIndex(RulesConfig, "no_inferred_error_unions").?));
+    const base_rule_config = lint_builtin.rule_configs[@backingInt(rule_idx)];
+    try std.testing.expectEqual(base_rule_config, config_store.lookup(dir_abs_path, rule_idx));
+
+    // First index + reset cycle
+    try config_store.index(
+        std.testing.io,
+        dir_abs_path,
+        std.Io.Dir.cwd(),
     );
-    @memcpy(rule_configs, lint_builtin.rule_configs[0..]);
+    // `tmpDir` lives under `.zig-cache`, so the repo's own `zlinter.zon` may also
+    // be indexed as an ancestor alongside `nested/zlinter.zon`.
+    const loaded_config_count = cli_store.configs.items.len;
+    try std.testing.expect(loaded_config_count >= 1);
+    try std.testing.expect((cli_store.config_by_dir_abs_path.get(dir_abs_path) orelse null) != null);
+    try std.testing.expect(config_store.lookup(dir_abs_path, rule_idx) != base_rule_config);
 
-    try cli_store.configs.append(arena.allocator(), .{
-        .rule_configs = rule_configs,
-        .rule_configs_on = try std.bit_set.Dynamic.initEmpty(
-            config_arena.allocator(),
-            lint_builtin.rule_configs.len,
-        ),
-    });
-    try cli_store.arenas.append(arena.allocator(), config_arena);
-    try cli_store.config_by_dir_abs_path.put(
-        arena.allocator(),
-        "/tmp/test",
-        1,
-    );
-
-    reset(&cli_store);
-
-    try std.testing.expectEqual(@as(usize, 1), cli_store.configs.items.len);
-    try std.testing.expectEqual(@as(LintConfigId, 0), cli_store.base_config_id);
+    config_store.reset();
+    try std.testing.expectEqual(@as(usize, 0), cli_store.configs.items.len);
     try std.testing.expectEqual(@as(usize, 0), cli_store.config_by_dir_abs_path.count());
-    try std.testing.expectEqual(base_config.rule_configs.len, cli_store.configs.items[0].rule_configs.len);
-    try std.testing.expectEqual(base_config.rule_configs.ptr, cli_store.configs.items[0].rule_configs.ptr);
-    try std.testing.expectEqual(base_config.rule_configs_on.count(), cli_store.configs.items[0].rule_configs_on.count());
+    try std.testing.expectEqual(base_rule_config, config_store.lookup(dir_abs_path, rule_idx));
+
+    // Repeated reset with no new configs loaded should be a safe no-op
+    config_store.reset();
+    try std.testing.expectEqual(@as(usize, 0), cli_store.configs.items.len);
+    try std.testing.expectEqual(@as(usize, 0), cli_store.config_by_dir_abs_path.count());
+
+    // Second index + reset cycle
+    try config_store.index(
+        std.testing.io,
+        dir_abs_path,
+        std.Io.Dir.cwd(),
+    );
+    try std.testing.expectEqual(loaded_config_count, cli_store.configs.items.len);
+    try std.testing.expect((cli_store.config_by_dir_abs_path.get(dir_abs_path) orelse null) != null);
+    try std.testing.expect(config_store.lookup(dir_abs_path, rule_idx) != base_rule_config);
+
+    config_store.reset();
+    try std.testing.expectEqual(@as(usize, 0), cli_store.configs.items.len);
+    try std.testing.expectEqual(@as(usize, 0), cli_store.config_by_dir_abs_path.count());
+    try std.testing.expectEqual(base_rule_config, config_store.lookup(dir_abs_path, rule_idx));
 }
 
 test {

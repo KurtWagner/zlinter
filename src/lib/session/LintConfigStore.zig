@@ -1,14 +1,16 @@
+/// Stores indexed `zlinter.zon` configurations per directory.
+/// Implementations own the memory for indexed configs and reclaim it on `reset()`.
 const LintConfigStore = @This();
 
 ptr: *anyopaque,
 vtable: *const VTable,
 
 pub const VTable = struct {
-    /// Indexes the file so that it can be looked up.
+    /// Indexes the directory (and its ancestors) so configs can be looked up.
+    /// The store owns all memory allocated for indexed configs.
     index: *const fn (
         self: *anyopaque,
         io: std.Io,
-        arena: std.mem.Allocator,
         dir_abs_path: []const u8,
         cwd: std.Io.Dir,
     ) error{InvalidLintConfig}!void,
@@ -28,14 +30,12 @@ pub const VTable = struct {
 pub fn index(
     self: LintConfigStore,
     io: std.Io,
-    arena: std.mem.Allocator,
     dir_abs_path: []const u8,
     cwd: std.Io.Dir,
 ) error{InvalidLintConfig}!void {
     return self.vtable.index(
         self.ptr,
         io,
-        arena,
         dir_abs_path,
         cwd,
     );

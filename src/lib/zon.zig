@@ -69,6 +69,7 @@ test "parseFileAlloc" {
         .io = std.testing.io,
         .verbose = false,
         .args = &fake_args,
+        .gpa = std.testing.allocator,
         .session_arena = &arena,
         .file_arena = &file_arena,
         .rule_arena = &rule_arena,

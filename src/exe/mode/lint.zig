@@ -145,10 +145,11 @@ fn runLinterRules(
     var enabled_rules = enabledRules(args.rules);
 
     var cli_lint_config_store: CliLintConfigStore = .init(
-        runtime.sessionArena(),
+        runtime.gpa,
         lint_builtin.rule_configs[0..],
         lint_builtin.rules[0..],
     );
+    defer cli_lint_config_store.deinit();
     var lint_config_store = cli_lint_config_store.store();
 
     files: for (lint_file_ids, 0..) |file_id, i| {
@@ -159,7 +160,6 @@ fn runLinterRules(
 
         try lint_config_store.index(
             runtime.io,
-            runtime.sessionArena(),
             std.Io.Dir.path.dirname(file_abs_path).?,
             std.Io.Dir.cwd(),
         );

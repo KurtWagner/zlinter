@@ -14,10 +14,11 @@ pub fn run(
     var stdout = std.Io.File.stdout().writer(runtime.io, &stdout_buf);
 
     var cli_lint_config_store: CliLintConfigStore = .init(
-        runtime.sessionArena(),
+        runtime.gpa,
         lint_builtin.rule_configs[0..],
         lint_builtin.rules[0..],
     );
+    defer cli_lint_config_store.deinit();
 
     var session: zlinter.session.LintSession = .{
         .runtime = runtime,

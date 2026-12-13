@@ -23,13 +23,11 @@ const vtable: LintConfigStore.VTable = .{
 fn index(
     ptr: *anyopaque,
     io: std.Io,
-    arena: std.mem.Allocator,
     dir_abs_path: []const u8,
     cwd: std.Io.Dir,
 ) error{InvalidLintConfig}!void {
     _ = ptr;
     _ = io;
-    _ = arena;
     _ = dir_abs_path;
     _ = cwd;
 }

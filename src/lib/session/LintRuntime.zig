@@ -20,6 +20,10 @@ zig_lib_directory: []const u8,
 /// Externally owned slice to current working directory
 cwd: []const u8,
 
+/// General-purpose backing allocator. Allocations made directly from `gpa`
+/// must be freed explicitly.
+gpa: std.mem.Allocator,
+
 /// Lives for the full linter invocation.
 session_arena: *std.heap.ArenaAllocator,
 
@@ -43,6 +47,7 @@ pub fn init(io: std.Io, gpa: std.mem.Allocator, args: *const Args) LintRuntime {
         .io = io,
         .verbose = args.verbose,
         .args = args,
+        .gpa = gpa,
         .session_arena = session_arena,
         .file_arena = file_arena,
         .rule_arena = rule_arena,
