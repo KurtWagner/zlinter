@@ -94,7 +94,7 @@ pub fn build(b: *std.Build) !void {
             item.basename[0..(item.basename.len - input_suffix.len)];
 
         const run_integration_test = b.addRunArtifact(test_runner_exe);
-        run_integration_test.addArg(b.graph.zig_exe);
+        run_integration_test.addFileArg(.zig_exe);
         run_integration_test.addArg(rule_name);
         run_integration_test.addArg(test_name);
         run_integration_test.addFileArg(b.path(

@@ -391,7 +391,8 @@ pub fn build(b: *std.Build) !void {
     // parent build cannot observe the nested build graph, so use
     // `cd integration_tests && zig build test --watch` when watching
     // integration test inputs.
-    const run_cli_integration_tests = b.addSystemCommand(&.{ b.graph.zig_exe, "build", "cli-test" });
+    const run_cli_integration_tests = b.addRunFile(.zig_exe);
+    run_cli_integration_tests.addArgs(&.{ "build", "cli-test" });
     if (test_focus_on_rule) |r| {
         run_cli_integration_tests.addArg(b.fmt("-Dtest_focus_on_rule={s}", .{r}));
     }
