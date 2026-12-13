@@ -30,6 +30,19 @@ jobs:
         uses: xyzzylabs/setup-zig@v1.0.8
         with:
           version: 0.15.1
+          use-cache: false
+      # ZLS 0.15 requires absolute dependency paths. Zig makes workspace cache paths relative
+      - name: "Keep global Zig cache outside the checkout"
+        run: echo "ZIG_GLOBAL_CACHE_DIR=$RUNNER_TEMP/zig-global-cache" >> "$GITHUB_ENV"
+      - name: "Cache Zig dependencies and build artifacts"
+        uses: actions/cache@v5
+        with:
+          path: |
+            ${{ env.ZIG_GLOBAL_CACHE_DIR }}
+            ${{ env.ZIG_LOCAL_CACHE_DIR }}
+          key: zig-v1-${{ runner.os }}-${{ runner.arch }}-0.15.1-${{ github.workflow }}-${{ github.job }}-${{ github.sha }}
+          restore-keys: |
+            zig-v1-${{ runner.os }}-${{ runner.arch }}-0.15.1-${{ github.workflow }}-${{ github.job }}-
       
       - run: zig env
 
