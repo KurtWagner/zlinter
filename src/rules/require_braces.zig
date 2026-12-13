@@ -77,7 +77,8 @@ pub const Requirement = enum {
     /// Must only use braces when there's multiple statements within a block
     /// unless block is empty. All others scenarios must not use braces.
     multi_statement_only,
-    /// Must only use braces when the statement **starts** on a new line.
+    /// Must only use braces when the statement **starts** on a new line,
+    /// unless the block is empty or contains multiple statements.
     multi_line_only,
 };
 
@@ -202,7 +203,7 @@ fn run(
                         if (on_single_line and has_braces) {
                             const children = doc.lineage.items(.children)[@backingInt(expr_node)] orelse
                                 &.{};
-                            if (children.len > 0) // We allow empy blocks / no children
+                            if (children.len == 1) // We allow empty blocks and multi-statement blocks
                                 break :error_msg try session_arena.dupe(
                                     u8,
                                     "Expects no braces when on a single line",
@@ -934,6 +935,37 @@ test "control-flow expressions in assignment values are ignored" {
             .switch_case_statement = .{ .warning = .all },
         },
         &.{},
+    );
+}
+
+test "multi_line_only allows single-line multi-statement blocks" {
+    const source =
+        \\fn a() void {}
+        \\fn b() void {}
+        \\
+        \\pub fn main() void {
+        \\    const c = true;
+        \\    if (c) {}
+        \\    if (c) { a(); b(); }
+        \\    if (c) { a(); }
+        \\}
+    ;
+
+    try zlinter.testing.testRunRule(
+        buildRule(.{}),
+        source,
+        .{},
+        Config{
+            .if_statement = .{ .warning = .multi_line_only },
+        },
+        &.{
+            .{
+                .rule_id = "require_braces",
+                .severity = .warning,
+                .slice = "{ a(); }",
+                .message = "Expects no braces when on a single line",
+            },
+        },
     );
 }
 
