@@ -111,7 +111,7 @@ fn fieldIdentifierToken(
     const first_token = tree.firstToken(init_node);
 
     // e.g., `.<name token> = <first token>`
-    return if (!tree.isTokenPrecededByTags(first_token, &.{ .equal, .identifier, .period }))
+    return if (tree.isTokenPrecededByTags(first_token, &.{ .period, .identifier, .equal }))
         first_token - 2
     else
         null;
