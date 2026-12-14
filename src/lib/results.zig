@@ -202,7 +202,8 @@ pub const LintProblemLocation = struct {
     pub fn endOfComment(doc: comments.CommentsDocument, comment: comments.Comment) LintProblemLocation {
         const last_token = doc.tokens[comment.last_token];
         return .{
-            .byte_offset = last_token.first_byte + last_token.len,
+            // Minus 1 as inclusive
+            .byte_offset = last_token.first_byte + (last_token.len -| 1),
         };
     }
 
@@ -218,7 +219,7 @@ pub const LintProblemLocation = struct {
         // For `//! Comment 1`
         try std.testing.expectEqualDeep(
             LintProblemLocation{
-                .byte_offset = 14,
+                .byte_offset = 13,
             },
             LintProblemLocation.endOfComment(doc, doc.comments[0]),
         );
@@ -226,7 +227,7 @@ pub const LintProblemLocation = struct {
         // For `... // Comment 2`
         try std.testing.expectEqualDeep(
             LintProblemLocation{
-                .byte_offset = 40,
+                .byte_offset = 39,
             },
             LintProblemLocation.endOfComment(doc, doc.comments[1]),
         );
@@ -234,7 +235,7 @@ pub const LintProblemLocation = struct {
         // For `/// Comment 3`
         try std.testing.expectEqualDeep(
             LintProblemLocation{
-                .byte_offset = 55,
+                .byte_offset = 54,
             },
             LintProblemLocation.endOfComment(doc, doc.comments[2]),
         );

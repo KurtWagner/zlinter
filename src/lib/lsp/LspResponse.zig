@@ -128,10 +128,12 @@ pub const LspDiagnostic = struct {
         file_id: FileId,
         arena: std.mem.Allocator,
     ) LspDiagnostic {
+        const source = file_store.fileSource(file_id);
         const range = file_store.fileRange(
             file_id,
             problem.start.byte_offset,
-            problem.end.byte_offset,
+            // LSP range end is exclusive while LintProblemLocation is inclusive.
+            @min(problem.end.byte_offset + 1, source.len),
         );
 
         return .{

@@ -226,7 +226,7 @@ test "TODO comment default config excludes issue and URL references" {
             .{
                 .rule_id = "no_todo",
                 .severity = .warning,
-                .slice = "// TODO: still report me\n",
+                .slice = "// TODO: still report me",
                 .message = "Avoid todo comments that don't link to a tracked issue",
             },
         },
@@ -251,13 +251,13 @@ test "TODO comment reports when both exclusions are disabled" {
             .{
                 .rule_id = "no_todo",
                 .severity = .warning,
-                .slice = "// TODO(#10): fix this later\n",
+                .slice = "// TODO(#10): fix this later",
                 .message = "Avoid todo comments",
             },
             .{
                 .rule_id = "no_todo",
                 .severity = .warning,
-                .slice = "// TODO: see https://example.com/10\n",
+                .slice = "// TODO: see https://example.com/10",
                 .message = "Avoid todo comments",
             },
         },
@@ -281,13 +281,13 @@ test "TODO comment after string is still reported" {
             .{
                 .rule_id = "no_todo",
                 .severity = .warning,
-                .slice = "// TODO: still report me\n",
+                .slice = "// TODO: still report me",
                 .message = "Avoid todo comments that don't link to a tracked issue",
             },
             .{
                 .rule_id = "no_todo",
                 .severity = .warning,
-                .slice = "// todo: still report me too\n",
+                .slice = "// todo: still report me too",
                 .message = "Avoid todo comments that don't link to a tracked issue",
             },
         },
@@ -311,7 +311,7 @@ test "TODO comment without URL" {
             .{
                 .rule_id = "no_todo",
                 .severity = .warning,
-                .slice = "// TODO: This is a bare todo with no URL\n",
+                .slice = "// TODO: This is a bare todo with no URL",
                 .message = "Avoid todo comments that don't link to a tracked issue",
             },
         },
@@ -335,7 +335,7 @@ test "TODO comment without issue id" {
             .{
                 .rule_id = "no_todo",
                 .severity = .@"error",
-                .slice = "// TODO: This is a bare todo with no issue id\n",
+                .slice = "// TODO: This is a bare todo with no issue id",
                 .message = "Avoid todo comments that don't link to a tracked issue",
             },
         },
@@ -393,7 +393,7 @@ test "TODO comment with neither issue id nor url" {
             .{
                 .rule_id = "no_todo",
                 .severity = .warning,
-                .slice = "// TODO: This is a bare todo with no issue id or url\n",
+                .slice = "// TODO: This is a bare todo with no issue id or url",
                 .message = "Avoid todo comments that don't link to a tracked issue",
             },
         },
@@ -454,7 +454,7 @@ test "TODO comment with issue id in punctuation" {
             .{
                 .rule_id = "no_todo",
                 .severity = .warning,
-                .slice = "// TODO: not #abc\n",
+                .slice = "// TODO: not #abc",
                 .message = "Avoid todo comments that don't link to a tracked issue",
             },
         },
@@ -480,7 +480,7 @@ test "TODO comment with url in punctuation" {
             .{
                 .rule_id = "no_todo",
                 .severity = .warning,
-                .slice = "// TODO: http://\n",
+                .slice = "// TODO: http://",
                 .message = "Avoid todo comments that don't link to a tracked issue",
             },
         },
