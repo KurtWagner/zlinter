@@ -111,10 +111,12 @@ fn writeProblem(
     problem: zlinter.results.LintProblem,
     messages: *std.zon.Serializer.Tuple,
 ) std.Io.Writer.Error!void {
+    const source = input.file_store.fileSource(file_id);
+    const exclusive_end_byte_offset = @min(problem.end.byte_offset + 1, source.len);
     const problem_range = input.file_store.fileRange(
         file_id,
         problem.start.byte_offset,
-        problem.end.byte_offset + 1,
+        exclusive_end_byte_offset,
     );
 
     var message = try messages.beginStructField(.{});

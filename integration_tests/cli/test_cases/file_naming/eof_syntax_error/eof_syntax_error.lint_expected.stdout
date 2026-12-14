@@ -1,0 +1,6 @@
+error expected statement, found 'EOF' [cli/test_cases/file_naming/eof_syntax_error/eof_syntax_error.input.zig:2:1] syntax_error
+
+ 2 | 
+   | ^
+
+x 1 errors

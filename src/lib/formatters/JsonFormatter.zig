@@ -96,7 +96,8 @@ fn writeProblem(
     problem: zlinter.results.LintProblem,
     jws: *std.json.Stringify,
 ) !void {
-    const exclusive_end_byte_offset = problem.end.byte_offset + 1;
+    const source = input.file_store.fileSource(file_id);
+    const exclusive_end_byte_offset = @min(problem.end.byte_offset + 1, source.len);
     const problem_range = input.file_store.fileRange(
         file_id,
         problem.start.byte_offset,

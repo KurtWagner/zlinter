@@ -36,7 +36,8 @@ pub const LintResult = struct {
 };
 
 pub const LintProblemLocation = struct {
-    /// Location in entire source (inclusive)
+    /// Location in entire source (inclusive). For zero-length tokens such as
+    /// `.eof`, `byte_offset` may equal `source.len`.
     byte_offset: usize,
 
     pub const zero: LintProblemLocation = .{
@@ -123,10 +124,12 @@ pub const LintProblemLocation = struct {
         }, LintProblemLocation.startOfToken(tree, 7));
     }
 
+    /// Inclusive end byte offset of `index`. For zero-length tokens such as
+    /// `.eof`, returns `tree.tokenStart(index)` (which may equal `source.len`).
     pub fn endOfToken(tree: Ast, index: Ast.TokenIndex) LintProblemLocation {
         return .{
             // Minus 1 as inclusive
-            .byte_offset = tree.tokenStart(index) + tree.tokenSlice(index).len - 1,
+            .byte_offset = tree.tokenStart(index) + (tree.tokenSlice(index).len -| 1),
         };
     }
 
@@ -156,6 +159,19 @@ pub const LintProblemLocation = struct {
         try std.testing.expectEqualDeep(LintProblemLocation{
             .byte_offset = 25,
         }, LintProblemLocation.endOfToken(tree, 7));
+
+        // `.eof` token (zero-length) at end of non-empty source
+        const eof_token: Ast.TokenIndex = @intCast(tree.tokens.len - 1);
+        try std.testing.expectEqualDeep(LintProblemLocation{
+            .byte_offset = tree.source.len,
+        }, LintProblemLocation.endOfToken(tree, eof_token));
+
+        // `.eof` token (zero-length) at offset 0 of empty source
+        var empty_tree = try Ast.parse(std.testing.allocator, "", .{ .mode = .zig });
+        defer empty_tree.deinit(std.testing.allocator);
+        try std.testing.expectEqualDeep(LintProblemLocation{
+            .byte_offset = 0,
+        }, LintProblemLocation.endOfToken(empty_tree, 0));
     }
 
     pub fn startOfComment(doc: comments.CommentsDocument, comment: comments.Comment) LintProblemLocation {
@@ -280,8 +296,9 @@ pub const LintProblem = struct {
     }
 
     pub fn sliceSource(self: Self, source: [:0]const u8) []const u8 {
+        if (self.start.byte_offset >= source.len) return "";
         if (self.start.byte_offset == 0 and self.start.byte_offset == self.end.byte_offset) return "";
-        return source[self.start.byte_offset .. self.end.byte_offset + 1];
+        return source[self.start.byte_offset..@min(self.end.byte_offset + 1, source.len)];
     }
 
     /// Used when deduping problems across compiled units (not as strict as equals)

@@ -1,0 +1,26 @@
+.{
+    .status = "failure",
+    .results = .{
+        .{
+            .file_path = "cli/test_cases/file_naming/eof_syntax_error/eof_syntax_error.input.zig",
+            .messages = .{
+                .{
+                    .rule_id = "syntax_error",
+                    .severity = 2,
+                    .message = "expected statement, found 'EOF'",
+                    .line = 2,
+                    .column = 1,
+                    .end_line = 2,
+                    .end_column = 1,
+                    .fatal = true,
+                },
+            },
+            .suppressed_messages = .{},
+            .error_count = 1,
+            .fatal_error_count = 1,
+            .warning_count = 0,
+            .fixable_error_count = 0,
+            .fixable_warning_count = 0,
+        },
+    },
+}

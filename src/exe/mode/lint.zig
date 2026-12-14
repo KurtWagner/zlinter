@@ -180,20 +180,11 @@ fn runLinterRules(
         errdefer results.deinit(runtime.sessionArena());
 
         for (tree.errors) |err| {
-            const position = tree.tokenLocation(
-                0,
-                err.token,
-            );
-
             const problem = zlinter.results.LintProblem{
                 .rule_id = "syntax_error",
                 .severity = .@"error",
-                .start = .{
-                    .byte_offset = position.line_start + position.column,
-                },
-                .end = .{
-                    .byte_offset = position.line_start + position.column + tree.tokenSlice(err.token).len - 1,
-                },
+                .start = .startOfToken(tree, err.token),
+                .end = .endOfToken(tree, err.token),
                 .message = try allocAstErrorMsg(tree, err, runtime.sessionArena()),
             };
 

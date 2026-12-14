@@ -1,0 +1,26 @@
+{
+  "status": "failure",
+  "results": [
+    {
+      "filePath": "cli/test_cases/file_naming/eof_syntax_error/eof_syntax_error.input.zig",
+      "messages": [
+        {
+          "ruleId": "syntax_error",
+          "severity": 2,
+          "message": "expected statement, found 'EOF'",
+          "line": 2,
+          "column": 1,
+          "endLine": 2,
+          "endColumn": 1,
+          "fatal": true
+        }
+      ],
+      "suppressedMessages": [],
+      "errorCount": 1,
+      "fatalErrorCount": 1,
+      "warningCount": 0,
+      "fixableErrorCount": 0,
+      "fixableWarningCount": 0
+    }
+  ]
+}
