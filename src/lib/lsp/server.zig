@@ -462,6 +462,38 @@ test {
     ), stdout.written());
 }
 
+test "unknown request method returns method_not_found error" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+
+    var stdin: std.Io.Reader = .fixed(comptime testBody(
+        \\{"jsonrpc":"2.0","id":1,"method":"textDocument/hover","params":{}}
+    ) ++ testBody(
+        \\{"jsonrpc":"2.0","id":2,"method":"shutdown"}
+    ));
+    var stdout: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer stdout.deinit();
+
+    var noop_config_store: NoopLintConfigStore = .init;
+
+    var session = testing.initFakeContext(arena.allocator(), std.testing.io);
+    var server: LspServer = .init(
+        session.runtime,
+        &session,
+        &stdin,
+        &stdout.writer,
+        &.{},
+        noop_config_store.store(),
+    );
+    try server.run();
+
+    try std.testing.expectEqualStrings(comptime testBody(
+        \\{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"zlinter does not handle that method"}}
+    ) ++ testBody(
+        \\{"jsonrpc":"2.0","id":2,"result":null}
+    ), stdout.written());
+}
+
 fn testBody(comptime body: []const u8) []const u8 {
     if (!builtin.is_test) @compileError("test only");
     return std.fmt.comptimePrint(

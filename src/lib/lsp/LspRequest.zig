@@ -41,7 +41,7 @@ pub fn jsonParse(
         switch (token) {
             inline .string, .allocated_string => |key| if (std.mem.eql(u8, key, "id")) {
                 id = switch (try source.nextAlloc(allocator, options.allocate.?)) {
-                    .number => |value| .{
+                    inline .number, .allocated_number => |value| .{
                         .integer = std.fmt.parseInt(i64, value, 10) catch
                             return error.UnexpectedToken,
                     },
@@ -59,7 +59,7 @@ pub fn jsonParse(
                     else => return error.UnexpectedToken,
                 };
                 method = std.meta.stringToEnum(Method, raw_method) orelse
-                    return error.InvalidEnumTag;
+                    .unsupported;
             } else {
                 _ = try std.json.innerParse(
                     std.json.Value,
@@ -120,6 +120,40 @@ test "parses shutdown request from raw JSON" {
     const expected: MethodParams = .shutdown;
     try std.testing.expectEqualDeep(expected, request.value.method_params);
     try std.testing.expectEqualDeep(Id{ .string = "shutdown-2" }, request.value.id);
+}
+
+test "parses unknown method request as unsupported" {
+    const request = try parseForTest(
+        \\{
+        \\  "jsonrpc": "2.0",
+        \\  "id": 3,
+        \\  "method": "textDocument/hover"
+        \\}
+    );
+    defer request.deinit();
+
+    const expected: MethodParams = .unknown;
+    try std.testing.expectEqualDeep(expected, request.value.method_params);
+    try std.testing.expectEqualDeep(Id{ .integer = 3 }, request.value.id);
+}
+
+test "parses numeric id when tokens are allocated" {
+    const request = try std.json.parseFromSlice(
+        LspRequest,
+        std.testing.allocator,
+        \\{
+        \\  "jsonrpc": "2.0",
+        \\  "id": 42,
+        \\  "method": "shutdown"
+        \\}
+    ,
+        .{ .allocate = .alloc_always },
+    );
+    defer request.deinit();
+
+    const expected: MethodParams = .shutdown;
+    try std.testing.expectEqualDeep(expected, request.value.method_params);
+    try std.testing.expectEqualDeep(Id{ .integer = 42 }, request.value.id);
 }
 
 fn parseForTest(json: []const u8) !std.json.Parsed(LspRequest) {
