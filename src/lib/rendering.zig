@@ -6,7 +6,8 @@ pub const LintFileRenderer = struct {
     /// Externally owned source
     source: []const u8,
 
-    // Owned newline byte positions per line
+    // Owned exclusive end byte offsets per line (newline position, or 
+    // source.len for an unterminated final line)
     line_ends: []usize,
 
     pub fn init(allocator: std.mem.Allocator, source: []const u8) !Self {
@@ -27,7 +28,7 @@ pub const LintFileRenderer = struct {
             if (source[i] == '\n')
                 try line_ends.append(allocator, i);
         if (source[source.len - 1] != '\n')
-            try line_ends.append(allocator, source.len - 1);
+            try line_ends.append(allocator, source.len);
 
         return .{
             .source = source,
@@ -57,15 +58,13 @@ pub const LintFileRenderer = struct {
     }
 
     pub fn getLine(self: Self, line: usize) []const u8 {
+        if (line >= self.line_ends.len) return "";
+
         // Given this should only ever be called for a small handful of lines
         // we trim the potential carriage return in here and not during parsing
         // to keep parsing as simple as possible.
-        return std.mem.trimEnd(u8, if (line == 0)
-            self.source[0..self.line_ends[line]]
-        else if (line < self.line_ends.len)
-            self.source[self.line_ends[line - 1] + 1 .. self.line_ends[line]]
-        else
-            "", &.{'\r'});
+        const start = if (line == 0) 0 else self.line_ends[line - 1] + 1;
+        return std.mem.trimEnd(u8, self.source[start..self.line_ends[line]], &.{'\r'});
     }
 
     /// Renders a given line with a span highlighted with "^" below the line.
@@ -177,6 +176,20 @@ test "LintFileRenderer - empty file" {
 
     try std.testing.expectEqual(@as(usize, 0), renderer.line_ends.len);
     try std.testing.expectEqual(@as(usize, 0), renderer.source.len);
+    try std.testing.expectEqualStrings("", renderer.getLine(0));
+}
+
+test "LintFileRenderer - no trailing newline" {
+    var renderer = try LintFileRenderer.init(
+        std.testing.allocator,
+        "abc\ndef",
+    );
+    defer renderer.deinit(std.testing.allocator);
+
+    try std.testing.expectEqualStrings("abc", renderer.getLine(0));
+    try std.testing.expectEqualStrings("def", renderer.getLine(1));
+    try std.testing.expectEqualStrings("", renderer.getLine(2));
+    try std.testing.expectEqualDeep(.{ 1, 2 }, renderer.lineAndColumn(6));
 }
 
 test "LintFileRenderer" {
