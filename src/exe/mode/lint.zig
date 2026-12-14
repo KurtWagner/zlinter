@@ -442,9 +442,6 @@ fn runFixes(
             total_fixes += 1;
             file_fixes += 1;
         }
-        if (content_index < file_content.len - 1)
-            oom(output_slices.append(runtime.fileArena(), file_content[content_index..file_content.len]));
-
         printer.print(.out, "{s}{d} fixes{s} applied to: {s}\n", .{
             printer.tty.ansiOrEmpty(&.{.bold}),
             file_fixes,
@@ -452,7 +449,10 @@ fn runFixes(
             cwd_rel_path,
         });
 
-        if (output_slices.items.len > 0) {
+        if (file_fixes > 0) {
+            if (content_index < file_content.len)
+                oom(output_slices.append(runtime.fileArena(), file_content[content_index..]));
+
             const new_file = try std.Io.Dir.createFileAbsolute(runtime.io, abs_path, .{
                 .truncate = true,
             });
