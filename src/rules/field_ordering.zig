@@ -72,10 +72,11 @@ fn run(
     nodes: while (try it.next()) |tuple| {
         const node, const connections = tuple;
 
+        const container_tag = tree.tokens.items(.tag)[tree.nodeMainToken(node)];
         const maybe_order_info: ?ContainerOrderInfo = if (tree.fullContainerDecl(
             &container_decl_buffer,
             node,
-        )) |container_decl| switch (tree.tokens.items(.tag)[tree.nodeMainToken(node)]) {
+        )) |container_decl| switch (container_tag) {
             .keyword_union => .{
                 .order_with_severity = config.union_field_order,
                 .container_kind_name = "Union",
@@ -126,20 +127,18 @@ fn run(
             // Declarations cannot appear between fields so once we see a field
             // simply read until we see something else to identify the chunk of
             // fields in source:
-            const name_token = token: switch (tree.nodeTag(container_child)) {
-                .container_field_init,
-                .container_field_align,
-                .container_field,
-                => {
-                    seen_field = true;
-                    break :token tree.nodeMainToken(container_child);
-                },
-                else => if (seen_field) break :children else continue :children,
+            const field = tree.fullContainerField(container_child) orelse {
+                if (seen_field) break :children else continue :children;
             };
+            seen_field = true;
+
+            // Positional tuple struct fields have semantic order, not names.
+            if (container_tag == .keyword_struct and field.ast.tuple_like) 
+                continue :nodes;
 
             try actual_order.append(rule_arena, container_child);
             try sorted_queue.push(rule_arena, .{
-                .name = tree.tokenSlice(name_token),
+                .name = tree.tokenSlice(field.ast.main_token),
                 .node = container_child,
                 .original_index = original_index,
             });

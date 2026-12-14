@@ -12,3 +12,9 @@ const Normal = struct {
     a: u32,
     c: u32,
 };
+
+const Tuple = struct {
+    bool,
+    f32 = 1.0,
+    comptime u32 = 42,
+};
