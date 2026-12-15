@@ -1,0 +1,16 @@
+warning Enum fields should be in alphabetical order [cli/test_cases/field_ordering/disable_comments/disable_comments.input.zig:43:5] field_ordering
+
+ 43 |     z,
+    |     ^^
+ 44 |     b,
+    | ^^^^^^
+
+warning Enum fields should be in alphabetical order [cli/test_cases/field_ordering/disable_comments/disable_comments.input.zig:33:9] field_ordering
+
+ 33 |         b,
+    |         ^^
+ 34 |         a,
+    | ^^^^^^^^^^
+
+x 2 warnings
+x 6 skipped

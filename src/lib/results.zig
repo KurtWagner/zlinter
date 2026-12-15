@@ -278,6 +278,11 @@ pub const LintProblem = struct {
     severity: rules.LintProblemSeverity,
     start: LintProblemLocation,
     end: LintProblemLocation,
+    /// Optional secondary location whose line can also suppress this problem
+    /// via `zlinter-disable-(current|next)-line`.
+    ///
+    /// For example, an enclosing container keyword line.
+    secondary_suppression_location: ?LintProblemLocation = null,
 
     message: []const u8,
     notes: ?[]LintProblemNote = null,
@@ -301,7 +306,10 @@ pub const LintProblem = struct {
         return source[self.start.byte_offset..@min(self.end.byte_offset + 1, source.len)];
     }
 
-    /// Used when deduping problems across compiled units (not as strict as equals)
+    /// Used when deduping problems across compiled units (not as strict as equals).
+    ///
+    /// `secondary_suppression_location` and `disabled_by_comment` are intentionally omitted
+    /// since comment suppression is evaluated prior to deduplication.
     pub fn isEquivalent(a: LintProblem, b: LintProblem) bool {
         return std.mem.eql(u8, a.rule_id, b.rule_id) and
             a.severity == b.severity and
@@ -338,6 +346,11 @@ pub const LintProblem = struct {
 
         writer.print("  .end =\n", .{});
         self.end.debugPrintWithIndent(writer, 4);
+
+        if (self.secondary_suppression_location) |loc| {
+            writer.print("  .secondary_suppression_location =\n", .{});
+            loc.debugPrintWithIndent(writer, 4);
+        }
 
         writer.print("  .message = \"{s}\",\n", .{self.message});
         if (self.notes) |notes| {

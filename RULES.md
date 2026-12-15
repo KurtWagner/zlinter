@@ -222,6 +222,10 @@ example, `struct`, `enum`, `union`, `opaque` and `error`.
 
 Enforce a consistent, predictable order for fields in structs, enums, and unions.
 
+`zlinter-disable-current-line` and `zlinter-disable-next-line` can be placed on
+or above the container keyword line (`struct`, `enum`, `union`) as well as on
+the first out-of-order field.
+
 `field_ordering` supports auto fixes with the `--fix` flag. It may take multiple runs with `--fix` to fix all places.
 
 **Auto fixing is an experimental feature so only use it if you use source control - always back up your code first!**

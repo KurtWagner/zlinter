@@ -1,5 +1,9 @@
 //! Enforce a consistent, predictable order for fields in structs, enums, and unions.
 //!
+//! `zlinter-disable-current-line` and `zlinter-disable-next-line` can be placed on
+//! or above the container keyword line (`struct`, `enum`, `union`) as well as on
+//! the first out-of-order field.
+//!
 //! `field_ordering` supports auto fixes with the `--fix` flag. It may take multiple runs with `--fix` to fix all places.
 //!
 //! **Auto fixing is an experimental feature so only use it if you use source control - always back up your code first!**
@@ -133,7 +137,7 @@ fn run(
             seen_field = true;
 
             // Positional tuple struct fields have semantic order, not names.
-            if (container_tag == .keyword_struct and field.ast.tuple_like) 
+            if (container_tag == .keyword_struct and field.ast.tuple_like)
                 continue :nodes;
 
             try actual_order.append(rule_arena, container_child);
@@ -161,15 +165,10 @@ fn run(
             const last_problem_index = maybe_last_problem_index.?;
             const container_end_token = tree.lastToken(node);
 
-            const actual_start, const actual_end =
-                nodeSpanIncludingComments(
-                    tree,
-                    actual_order.items[first_problem_index],
-                    actual_order.items[last_problem_index],
-                    .{
-                        .consume_trailing_comma = true,
-                    },
-                );
+            var last_problem_token = tree.lastToken(actual_order.items[last_problem_index]);
+            if (tree.tokens.items(.tag)[last_problem_token + 1] == .comma)
+                last_problem_token += 1;
+
             const first_fix_segment = fieldSegmentForFix(
                 tree,
                 actual_order.items[first_problem_index],
@@ -208,8 +207,9 @@ fn run(
             try lint_problems.append(session_arena, .{
                 .rule_id = rule.rule_id,
                 .severity = order_info.order_with_severity.severity(),
-                .start = actual_start,
-                .end = actual_end,
+                .start = .startOfNode(tree, actual_order.items[first_problem_index]),
+                .end = .endOfToken(tree, last_problem_token),
+                .secondary_suppression_location = .startOfToken(tree, tree.nodeMainToken(node)),
                 .message = try session_arena.print("{s} fields should be in {s} order", .{
                     order_info.container_kind_name,
                     order.name(),
@@ -238,30 +238,6 @@ fn enumHasExplicitValueFields(tree: Ast, members: []const Ast.Node.Index) bool {
             if (field.ast.value_expr.unwrap() != null)
                 return true;
     return false;
-}
-
-/// Span between two nodes (or the same node) including comments and leading
-/// whitespace like newlines.
-fn nodeSpanIncludingComments(
-    tree: Ast,
-    first_node: Ast.Node.Index,
-    last_node: Ast.Node.Index,
-    options: struct { consume_trailing_comma: bool = false },
-) struct {
-    zlinter.results.LintProblemLocation,
-    zlinter.results.LintProblemLocation,
-} {
-    const first_token = firstTokenIncludingComments(tree, first_node);
-    const prev_end: zlinter.results.LintProblemLocation = .endOfToken(tree, first_token - 1);
-    const start: zlinter.results.LintProblemLocation = .{
-        .byte_offset = prev_end.byte_offset + 1,
-    };
-
-    var last_token = tree.lastToken(last_node);
-    if (options.consume_trailing_comma and tree.tokens.items(.tag)[last_token + 1] == .comma) last_token += 1;
-    const end: zlinter.results.LintProblemLocation = .endOfToken(tree, last_token);
-
-    return .{ start, end };
 }
 
 const FieldSegment = struct {
@@ -441,12 +417,6 @@ fn startsLineComment(source: []const u8, offset: usize) bool {
     return offset + 1 < source.len and source[offset] == '/' and source[offset + 1] == '/';
 }
 
-fn firstTokenIncludingComments(tree: Ast, node: Ast.Node.Index) Ast.TokenIndex {
-    var token = tree.firstToken(node);
-    while (tree.tokens.items(.tag)[token - 1] == .doc_comment) token -= 1;
-    return token;
-}
-
 const Field = struct {
     name: []const u8,
     node: Ast.Node.Index,
@@ -509,7 +479,7 @@ test "field_ordering - checks enum tag types without explicit values" {
             .{
                 .rule_id = "field_ordering",
                 .severity = .warning,
-                .slice = " zebra, apple",
+                .slice = "zebra, apple",
                 .message = "Enum fields should be in alphabetical order",
                 .fix = .{
                     .start = 26,
@@ -535,7 +505,7 @@ test "field_ordering - checks enums with explicit values when exclusion is disab
             .{
                 .rule_id = "field_ordering",
                 .severity = .warning,
-                .slice = " zebra = 10, apple = 2",
+                .slice = "zebra = 10, apple = 2",
                 .message = "Enum fields should be in alphabetical order",
                 .fix = .{
                     .start = 26,
@@ -545,6 +515,73 @@ test "field_ordering - checks enums with explicit values when exclusion is disab
             },
         },
     );
+}
+
+test "field_ordering - disable comments on container header or first out-of-order field" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+
+    var session = zlinter.testing.initFakeContext(arena.allocator(), std.testing.io);
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const doc = try zlinter.testing.loadFakeDocument(
+        &session,
+        tmp.dir,
+        "test.zig",
+        \\pub const DisabledCurrentFirst = enum { // zlinter-disable-current-line field_ordering
+        \\    z,
+        \\    a,
+        \\};
+        \\pub const DisabledCurrentLater = enum { // zlinter-disable-current-line field_ordering
+        \\    a,
+        \\    z,
+        \\    b,
+        \\};
+        \\// zlinter-disable-next-line field_ordering
+        \\pub const DisabledNextLater = enum {
+        \\    a,
+        \\    z,
+        \\    b,
+        \\};
+        \\pub const DisabledFieldLine = enum {
+        \\    a,
+        \\    z, // zlinter-disable-current-line field_ordering
+        \\    b,
+        \\};
+        \\pub const OuterDisabled = struct { // zlinter-disable-current-line field_ordering
+        \\    z: enum {
+        \\        b,
+        \\        a,
+        \\    },
+        \\    a: u32,
+        \\};
+    ,
+        arena.allocator(),
+    );
+
+    const rule = buildRule(.{});
+    var config = Config{
+        .struct_field_order = .{ .warning = .alphabetical_ascending },
+    };
+    const result = (try rule.run(rule, &session, doc, .{ .config = &config })).?;
+
+    var active_slice: ?[]const u8 = null;
+    var active_count: usize = 0;
+    var skipped_count: usize = 0;
+    for (result.problems) |problem| {
+        if (doc.shouldSkipProblem(problem)) {
+            skipped_count += 1;
+            continue;
+        }
+        active_count += 1;
+        active_slice = problem.sliceSource(doc.source(&session));
+    }
+
+    // 5 containers disabled via header/field comments; nested enum inside OuterDisabled stays active.
+    try std.testing.expectEqual(@as(usize, 5), skipped_count);
+    try std.testing.expectEqual(@as(usize, 1), active_count);
+    try std.testing.expectEqualStrings("b,\n        a,", active_slice.?);
 }
 
 test {

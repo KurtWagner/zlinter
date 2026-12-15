@@ -1744,11 +1744,50 @@ pub const LazyRuleSkipper = struct {
     pub fn shouldSkip(self: *LazyRuleSkipper, problem: LintProblem) bool {
         const index = self.ensureBuilt();
 
-        const line = self.doc.lineNumber(problem.start.byte_offset);
-        if (index.rules.get(problem.rule_id)) |bits|
+        if (isLineDisabled(
+            index,
+            problem.rule_id,
+            self.doc.lineNumber(problem.start.byte_offset),
+        ))
+            return true;
+
+        // Only single-line directives (`disable-current-line` / `disable-next-line`)
+        // apply to `secondary_suppression_location`, so a persistent `zlinter-disable` on a
+        // header cannot override a later `zlinter-enable` before `problem.start`.
+        if (problem.secondary_suppression_location) |loc|
+            return self.isLineDisabledByLineDirective(
+                problem.rule_id,
+                self.doc.lineNumber(loc.byte_offset),
+            );
+
+        return false;
+    }
+
+    fn isLineDisabled(index: *const Index, rule_id: []const u8, line: usize) bool {
+        if (index.rules.get(rule_id)) |bits|
             return !bits.isSet(line);
 
         return !index.all.isSet(line);
+    }
+
+    fn isLineDisabledByLineDirective(
+        self: *const LazyRuleSkipper,
+        rule_id: []const u8,
+        line: usize,
+    ) bool {
+        for (self.doc.comments) |comment| {
+            const info = switch (comment.kind) {
+                .disable_lint_lines => |info| info,
+                else => continue,
+            };
+            if (line < info.line_start or line > info.line_end) continue;
+
+            const rule_ids = info.rule_ids orelse return true;
+            for (self.doc.tokens[rule_ids.first .. rule_ids.last + 1]) |token|
+                if (std.mem.eql(u8, token.getSlice(self.source), rule_id))
+                    return true;
+        }
+        return false;
     }
 
     fn ensureBuilt(self: *LazyRuleSkipper) *Index {
@@ -2023,6 +2062,79 @@ test "LazyRuleSkipper rule-specific disable does not affect other rules" {
 
     try std.testing.expect(skipper.shouldSkip(problem_a));
     try std.testing.expect(!skipper.shouldSkip(problem_b));
+}
+
+test "LazyRuleSkipper checks secondary_suppression_location" {
+    const source: [:0]const u8 =
+        \\pub const Disabled = enum { // zlinter-disable-current-line field_ordering
+        \\    a,
+        \\    z,
+        \\    b,
+        \\};
+        \\pub const Enabled = enum {
+        \\    a,
+        \\    y,
+        \\    b,
+        \\};
+        \\// zlinter-disable field_ordering
+        \\pub const Reenabled = enum {
+        \\    // zlinter-enable field_ordering
+        \\    a,
+        \\    x,
+        \\    b,
+        \\};
+    ;
+
+    var doc = try allocParse(source, std.testing.allocator);
+    defer doc.deinit(std.testing.allocator);
+
+    var skipper = LazyRuleSkipper.init(doc, source, std.testing.allocator);
+    defer skipper.deinit();
+
+    const disabled_enum = std.mem.find(u8, source, "Disabled = enum").?;
+    const z_offset = std.mem.find(u8, source, "z,").?;
+    const enabled_enum = std.mem.find(u8, source, "Enabled = enum").?;
+    const y_offset = std.mem.find(u8, source, "y,").?;
+    const reenabled_enum = std.mem.find(u8, source, "Reenabled = enum").?;
+    const x_offset = std.mem.find(u8, source, "x,").?;
+
+    // Single-line directive on secondary_suppression_location suppresses matching rule only.
+    try std.testing.expect(skipper.shouldSkip(.{
+        .rule_id = "field_ordering",
+        .severity = .warning,
+        .start = .{ .byte_offset = z_offset },
+        .end = .{ .byte_offset = z_offset },
+        .secondary_suppression_location = .{ .byte_offset = disabled_enum },
+        .message = "",
+    }));
+    try std.testing.expect(!skipper.shouldSkip(.{
+        .rule_id = "other_rule",
+        .severity = .warning,
+        .start = .{ .byte_offset = z_offset },
+        .end = .{ .byte_offset = z_offset },
+        .secondary_suppression_location = .{ .byte_offset = disabled_enum },
+        .message = "",
+    }));
+
+    // Undisabled secondary_suppression_location returns false.
+    try std.testing.expect(!skipper.shouldSkip(.{
+        .rule_id = "field_ordering",
+        .severity = .warning,
+        .start = .{ .byte_offset = y_offset },
+        .end = .{ .byte_offset = y_offset },
+        .secondary_suppression_location = .{ .byte_offset = enabled_enum },
+        .message = "",
+    }));
+
+    // Persistent `zlinter-disable` on header must not override a later `zlinter-enable`.
+    try std.testing.expect(!skipper.shouldSkip(.{
+        .rule_id = "field_ordering",
+        .severity = .warning,
+        .start = .{ .byte_offset = x_offset },
+        .end = .{ .byte_offset = x_offset },
+        .secondary_suppression_location = .{ .byte_offset = reenabled_enum },
+        .message = "",
+    }));
 }
 
 test "LazyRuleSkipper shouldSkip reuses cached index" {
