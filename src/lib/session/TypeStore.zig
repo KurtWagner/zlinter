@@ -1,7 +1,7 @@
 const TypeStore = @This();
 
 summaries: std.ArrayList(TypeSummary) = .empty,
-type_id_by_summary: std.HashMapUnmanaged(
+type_id_by_summary: std.hash_map.Custom(
     TypeSummary,
     TypeId,
     TypeSummaryContext,

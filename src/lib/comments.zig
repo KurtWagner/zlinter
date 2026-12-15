@@ -1714,13 +1714,13 @@ pub const LazyRuleSkipper = struct {
         /// Bits are set for enabled lines
         all: std.bit_set.Dynamic,
         /// Bits are set for enabled lines per rule
-        rules: std.StringHashMap(std.bit_set.Dynamic),
+        rules: std.hash_map.String(std.bit_set.Dynamic),
 
         fn deinit(self: *@This(), gpa: std.mem.Allocator) void {
             self.all.deinit(gpa);
             var it = self.rules.iterator();
             while (it.next()) |e| e.value_ptr.deinit(gpa);
-            self.rules.deinit();
+            self.rules.deinit(gpa);
         }
     };
 
@@ -1795,7 +1795,7 @@ pub const LazyRuleSkipper = struct {
 
         const line_count = self.doc.line_starts.len;
         var index: Index = .{
-            .rules = .init(self.gpa),
+            .rules = .empty,
             .all = oom(std.bit_set.Dynamic.initFull(
                 self.gpa,
                 line_count,
@@ -1844,7 +1844,7 @@ pub const LazyRuleSkipper = struct {
                 for (self.doc.tokens[rule_ids.first .. rule_ids.last + 1]) |token| {
                     const rule_id = self.source[token.first_byte .. token.first_byte + token.len];
 
-                    const result = oom(index.rules.getOrPut(rule_id));
+                    const result = oom(index.rules.getOrPut(self.gpa, rule_id));
                     if (!result.found_existing) {
                         result.value_ptr.* = oom(std.bit_set.Dynamic.initFull(
                             self.gpa,

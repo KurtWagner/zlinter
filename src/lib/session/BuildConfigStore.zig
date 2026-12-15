@@ -27,7 +27,7 @@ configs: std.MultiArrayList(Config) = .empty,
 /// An index for efficiently looking up what configuration is associated with
 /// a given source path or build root path. This is used internally by `resolve`
 /// and should never be used externally.
-config_id_by_path: std.StringHashMapUnmanaged(ConfigId) = .empty,
+config_id_by_path: std.hash_map.String(ConfigId) = .empty,
 
 runtime: *const LintRuntime,
 

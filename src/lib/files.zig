@@ -26,8 +26,8 @@ pub fn allocLintFiles(
     maybe_files: ?[]const []const u8,
     gpa: std.mem.Allocator,
 ) ![]zlinter.files.LintFile {
-    var file_paths = std.StringHashMap(void).init(gpa);
-    defer file_paths.deinit();
+    var file_paths: std.hash_map.String(void) = .empty;
+    defer file_paths.deinit(gpa);
     errdefer {
         var cleanup_it = file_paths.keyIterator();
         while (cleanup_it.next()) |abs_path| gpa.free(abs_path.*);
@@ -167,7 +167,7 @@ fn walkDirectory(
     io: std.Io,
     allocator: std.mem.Allocator,
     dir: std.Io.Dir,
-    file_paths: *std.StringHashMap(void),
+    file_paths: *std.hash_map.String(void),
     parent_abs_path: []const u8,
 ) !void {
     std.debug.assert(std.Io.Dir.path.isAbsolute(parent_abs_path));
@@ -194,7 +194,7 @@ fn walkDirectory(
 
 fn putLintFilePath(
     allocator: std.mem.Allocator,
-    file_paths: *std.StringHashMap(void),
+    file_paths: *std.hash_map.String(void),
     abs_path: []const u8,
 ) !void {
     std.debug.assert(std.Io.Dir.path.isAbsolute(abs_path));
@@ -204,7 +204,7 @@ fn putLintFilePath(
     if (file_paths.contains(abs_path)) {
         allocator.free(abs_path);
     } else {
-        try file_paths.putNoClobber(abs_path, {});
+        try file_paths.putNoClobber(allocator, abs_path, {});
     }
 }
 

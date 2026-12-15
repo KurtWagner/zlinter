@@ -78,7 +78,7 @@ files: std.MultiArrayList(File) = .empty,
 /// Normalized absolute path strings to file id. Don't access this
 /// directly, instead use `resolve(...)` and use the returned index with
 /// `ast(index)` and `source(index)`.
-file_id_by_path: std.StringHashMapUnmanaged(FileId) = .empty,
+file_id_by_path: std.hash_map.String(FileId) = .empty,
 
 runtime: *const LintRuntime,
 

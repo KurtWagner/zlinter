@@ -129,7 +129,7 @@ fn processBlock(
     const tree = doc.tree(session);
 
     // Populated with declarations that look like they should be cleaned up.
-    var cleanup_symbols: std.StringHashMap(Ast.Node.Index) = .init(rule_arena);
+    var cleanup_symbols: std.hash_map.String(Ast.Node.Index) = .empty;
 
     for (doc.lineage.items(.children)[@backingInt(block_node)] orelse &.{}) |child_node|
         if (try declRequiringCleanup(
@@ -138,6 +138,7 @@ fn processBlock(
             child_node,
         )) |decl_ref| {
             try cleanup_symbols.put(
+                rule_arena,
                 try rule_arena.dupe(u8, tree.tokenSlice(decl_ref.decl_name_token)),
                 child_node,
             );

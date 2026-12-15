@@ -13,14 +13,14 @@ build_config_store: BuildConfigStore,
 
 root_build_config_id: ?BuildConfigStore.ConfigId = null,
 compile_contexts: std.MultiArrayList(CompileContext) = .empty,
-module_ids_by_file: std.AutoHashMapUnmanaged(FileStore.FileId, std.ArrayList(ModuleStore.ModuleId)) = .empty,
+module_ids_by_file: std.hash_map.Auto(FileStore.FileId, std.ArrayList(ModuleStore.ModuleId)) = .empty,
 module_file_index_built: bool = false,
-resolved_decl_types_by_module: std.AutoHashMapUnmanaged(ResolvedDeclTypeKey, ResolvedDeclType) = .empty,
-resolved_decl_by_module_file_node: std.AutoHashMapUnmanaged(ResolvedNodeDeclKey, ?DeclStore.DeclId) = .empty,
-decl_cands_by_node: std.AutoHashMapUnmanaged(FileNodeKey, []const DeclCandidate) = .empty,
-decl_value_summary_by_module: std.AutoHashMapUnmanaged(ResolvedDeclSummaryKey, ?TypeStore.TypeSummary) = .empty,
-decl_summary_cands_by_decl: std.AutoHashMapUnmanaged(DeclStore.DeclId, []const DeclValueSummaryCandidate) = .empty,
-type_annotation_cands_by_node: std.AutoHashMapUnmanaged(FileNodeKey, []const ValueTypeAnnotationCandidate) = .empty,
+resolved_decl_types_by_module: std.hash_map.Auto(ResolvedDeclTypeKey, ResolvedDeclType) = .empty,
+resolved_decl_by_module_file_node: std.hash_map.Auto(ResolvedNodeDeclKey, ?DeclStore.DeclId) = .empty,
+decl_cands_by_node: std.hash_map.Auto(FileNodeKey, []const DeclCandidate) = .empty,
+decl_value_summary_by_module: std.hash_map.Auto(ResolvedDeclSummaryKey, ?TypeStore.TypeSummary) = .empty,
+decl_summary_cands_by_decl: std.hash_map.Auto(DeclStore.DeclId, []const DeclValueSummaryCandidate) = .empty,
+type_annotation_cands_by_node: std.hash_map.Auto(FileNodeKey, []const ValueTypeAnnotationCandidate) = .empty,
 
 const ResolvedDeclTypeKey = struct {
     module_id: ModuleStore.ModuleId,
@@ -465,7 +465,7 @@ fn resolveBuildModule(
 
     const build_config = self.build_config_store.buildConfig(config_id);
 
-    var module_id_by_build_module_index: std.AutoHashMapUnmanaged(
+    var module_id_by_build_module_index: std.hash_map.Auto(
         std.Build.Configuration.Module.Index,
         ModuleStore.ModuleId,
     ) = .empty;
@@ -492,7 +492,7 @@ fn resolveBuildModule(
         const build_module = current_build_module_index.get(build_config);
 
         const imports = build_module.import_table.get(build_config).imports.mal;
-        var module_id_by_import_name: std.StringHashMapUnmanaged(ModuleStore.ModuleId) = .empty;
+        var module_id_by_import_name: std.hash_map.String(ModuleStore.ModuleId) = .empty;
 
         oom(module_id_by_import_name.ensureTotalCapacity(
             self.runtime.sessionArena(),
@@ -770,7 +770,7 @@ fn indexModuleFiles(
 
     const compile_root_file_id = self.module_store.rootFileId(root_module_id);
 
-    var visited = std.AutoHashMapUnmanaged(ReachKey, void).empty;
+    var visited = std.hash_map.Auto(ReachKey, void).empty;
     defer visited.deinit(gpa);
 
     var queue = std.ArrayList(ReachQueueItem).empty;
@@ -3094,7 +3094,7 @@ test "moduleIdsForFile includes shared dependency children" {
         .module_id_by_import_name = .empty,
     });
 
-    var root1_imports: std.StringHashMapUnmanaged(ModuleStore.ModuleId) = .empty;
+    var root1_imports: std.hash_map.String(ModuleStore.ModuleId) = .empty;
     try root1_imports.put(
         arena.allocator(),
         try arena.allocator().dupe(u8, "dep"),
@@ -3107,7 +3107,7 @@ test "moduleIdsForFile includes shared dependency children" {
         .module_id_by_import_name = root1_imports,
     });
 
-    var root2_imports: std.StringHashMapUnmanaged(ModuleStore.ModuleId) = .empty;
+    var root2_imports: std.hash_map.String(ModuleStore.ModuleId) = .empty;
     try root2_imports.put(
         arena.allocator(),
         try arena.allocator().dupe(u8, "dep"),

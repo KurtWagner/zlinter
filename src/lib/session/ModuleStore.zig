@@ -1,13 +1,13 @@
 const ModuleStore = @This();
 
 modules: std.MultiArrayList(ModuleEntry) = .empty,
-module_id_by_key: std.HashMapUnmanaged(
+module_id_by_key: std.hash_map.Custom(
     ModuleKey,
     ModuleId,
     ModuleKeyContext,
     std.hash_map.default_max_load_percentage,
 ) = .empty,
-module_id_by_root_file: std.AutoHashMapUnmanaged(FileId, ModuleId) = .empty,
+module_id_by_root_file: std.hash_map.Auto(FileId, ModuleId) = .empty,
 
 runtime: *const LintRuntime,
 
@@ -21,7 +21,7 @@ pub const ModuleEntry = struct {
     root_file: FileId,
 
     /// Key owned imports configured by the build/module system (e.g., `@import("foo")`)
-    module_id_by_import_name: std.StringHashMapUnmanaged(ModuleId),
+    module_id_by_import_name: std.hash_map.String(ModuleId),
 };
 
 // TODO: #149 - Need to think about this one some more:
@@ -84,7 +84,7 @@ pub const ModuleSeed = struct {
     build_config_module: std.Build.Configuration.Module.Index,
 
     /// Key owned imports configured by the build/module system (e.g., `@import("foo")`)
-    module_id_by_import_name: std.StringHashMapUnmanaged(ModuleId),
+    module_id_by_import_name: std.hash_map.String(ModuleId),
 };
 
 pub fn resolve(self: *ModuleStore, seed: ModuleSeed) ModuleId {
@@ -126,7 +126,7 @@ pub fn moduleForRootFile(self: *const ModuleStore, file_id: FileId) ?ModuleId {
 pub fn moduleIdsByImportName(
     self: *const ModuleStore,
     module_id: ModuleId,
-) *const std.StringHashMapUnmanaged(ModuleId) {
+) *const std.hash_map.String(ModuleId) {
     return &self.modules.items(.module_id_by_import_name)[module_id.toIndex()];
 }
 

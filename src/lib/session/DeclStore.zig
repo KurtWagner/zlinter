@@ -2,11 +2,11 @@ const DeclStore = @This();
 
 decls: std.MultiArrayList(Decl) = .empty,
 scopes: std.MultiArrayList(Scope) = .empty,
-decl_id_by_ast_node: std.AutoHashMapUnmanaged(DeclAstNodeKey, DeclId) = .empty,
-decl_ids_by_file: std.AutoHashMapUnmanaged(FileStore.FileId, std.ArrayList(DeclId)) = .empty,
-scope_id_by_owner_node: std.AutoHashMapUnmanaged(ScopeOwnerKey, ScopeId) = .empty,
-scope_id_by_owner_decl: std.AutoHashMapUnmanaged(DeclId, ScopeId) = .empty,
-import_member_by_context: std.HashMapUnmanaged(
+decl_id_by_ast_node: std.hash_map.Auto(DeclAstNodeKey, DeclId) = .empty,
+decl_ids_by_file: std.hash_map.Auto(FileStore.FileId, std.ArrayList(DeclId)) = .empty,
+scope_id_by_owner_node: std.hash_map.Auto(ScopeOwnerKey, ScopeId) = .empty,
+scope_id_by_owner_decl: std.hash_map.Auto(DeclId, ScopeId) = .empty,
+import_member_by_context: std.hash_map.Custom(
     ImportMemberKey,
     ?DeclId,
     ImportMemberKey.context,
@@ -49,7 +49,7 @@ const Scope = struct {
     owner_node: std.zig.Ast.Node.Index,
     parent_scope_id: ?ScopeId,
     owner_decl_id: ?DeclId,
-    decl_id_by_name: std.StringHashMapUnmanaged(DeclId),
+    decl_id_by_name: std.hash_map.String(DeclId),
 };
 
 pub const ScopeId = enum(u32) {

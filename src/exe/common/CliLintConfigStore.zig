@@ -19,7 +19,7 @@ base_rule_configs: []const *anyopaque,
 configs: std.ArrayList(LintConfig),
 
 /// Index of dir absolute path (allocated from `configs_arena`) to resolved config id (if any).
-config_by_dir_abs_path: std.StringHashMapUnmanaged(?LintConfigId),
+config_by_dir_abs_path: std.hash_map.String(?LintConfigId),
 rules: []const LintRule,
 
 const vtable: zlinter.session.LintConfigStore.VTable = .{

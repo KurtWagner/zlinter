@@ -76,7 +76,7 @@ fn run(
     var it = try doc.nodeLineageIterator(root, rule_arena);
 
     // Tracks only the used enum tags within a switch statement
-    var used_tag_set = std.StringHashMap(void).init(rule_arena);
+    var used_tag_set: std.hash_map.String(void) = .empty;
 
     var missing_tags: std.ArrayList([]const u8) = .empty;
 
@@ -126,7 +126,7 @@ fn run(
 
                         for (tag_candidates) |tag_name|
                             if (containsString(complete_tags, tag_name)) {
-                                try used_tag_set.put(tag_name, {});
+                                try used_tag_set.put(rule_arena, tag_name, {});
                                 continue :case_values;
                             };
                     }
@@ -204,15 +204,15 @@ fn enumTagSets(
     allocator: std.mem.Allocator,
     candidates: []const zlinter.session.LintSession.EnumCandidate,
 ) !std.ArrayList(EnumTagSet) {
-    var seen_decl_ids: std.AutoHashMap(
+    var seen_decl_ids: std.hash_map.Auto(
         zlinter.session.DeclStore.DeclId,
         void,
-    ) = .init(allocator);
+    ) = .empty;
 
     var tag_sets: std.ArrayList(EnumTagSet) = .empty;
 
     for (candidates) |candidate| {
-        const gop = try seen_decl_ids.getOrPut(candidate.decl_id);
+        const gop = try seen_decl_ids.getOrPut(allocator, candidate.decl_id);
         if (gop.found_existing) continue;
 
         const tags = try enumTags(
