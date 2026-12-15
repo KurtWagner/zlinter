@@ -172,24 +172,27 @@ fn walkDirectory(
 ) !void {
     std.debug.assert(std.Io.Dir.path.isAbsolute(parent_abs_path));
 
-    var walker = try dir.walk(allocator);
+    var walker = try dir.walkSelectively(allocator);
     defer walker.deinit(io);
 
-    while (try walker.next(io)) |item| {
-        if (item.kind != .file) continue;
-        if (!try isLintableFilePath(item.path)) continue;
+    while (try walker.next(io)) |item| switch (item.kind) {
+        .directory => if (!isIgnoredDirectoryName(item.basename))
+            try walker.enter(io, item),
+        .file => {
+            if (zlinter.session.FileStore.FileKind.fromPath(item.basename) == null) continue;
 
-        const resolved = try std.Io.Dir.path.resolve(
-            allocator,
-            &.{
-                parent_abs_path,
-                item.path,
-            },
-        );
-        errdefer allocator.free(resolved);
+            const resolved = try std.Io.Dir.path.join(
+                allocator,
+                &.{
+                    parent_abs_path,
+                    item.path,
+                },
+            );
 
-        try putLintFilePath(allocator, file_paths, resolved);
-    }
+            try putLintFilePath(allocator, file_paths, resolved);
+        },
+        else => {},
+    };
 }
 
 fn putLintFilePath(
@@ -208,16 +211,19 @@ fn putLintFilePath(
     }
 }
 
+fn isIgnoredDirectoryName(name: []const u8) bool {
+    return std.mem.eql(u8, name, ".zig-cache") or
+        std.mem.eql(u8, name, "zig-out") or
+        std.mem.eql(u8, name, "zig-pkg");
+}
+
 pub fn isLintableFilePath(file_path: []const u8) !bool {
     const basename = std.Io.Dir.path.basename(file_path);
     if (zlinter.session.FileStore.FileKind.fromPath(basename) == null) return false;
 
     var components = std.Io.Dir.path.componentIterator(file_path);
-    while (components.next()) |component| {
-        if (std.mem.eql(u8, component.name, ".zig-cache")) return false;
-        if (std.mem.eql(u8, component.name, "zig-out")) return false;
-        if (std.mem.eql(u8, component.name, "zig-pkg")) return false;
-    }
+    while (components.next()) |component|
+        if (isIgnoredDirectoryName(component.name)) return false;
 
     return true;
 }
@@ -292,11 +298,16 @@ test "allocLintFiles - with default args" {
         testing.paths.posix("src/zon"),
         testing.paths.posix("src/.zig"),
         testing.paths.posix("src/.zon"),
-        // Zig cache and Zig bin is ignored
+        // Zig cache, build output, and packages are ignored at any depth
         testing.paths.posix(".zig-cache/a.zig"),
         testing.paths.posix(".zig-cache/a.zon"),
         testing.paths.posix("zig-out/a.zig"),
         testing.paths.posix("zig-out/a.zon"),
+        testing.paths.posix("zig-pkg/a.zig"),
+        testing.paths.posix("zig-pkg/a.zon"),
+        testing.paths.posix("src/.zig-cache/a.zig"),
+        testing.paths.posix("src/zig-out/a.zig"),
+        testing.paths.posix("src/zig-pkg/a.zig"),
     }));
 
     var cwd_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
@@ -331,6 +342,37 @@ test "allocLintFiles - with default args" {
     try std.testing.expect(std.Io.Dir.path.isAbsolute(lint_files[1].abs_path));
     try std.testing.expect(std.Io.Dir.path.isAbsolute(lint_files[2].abs_path));
     try std.testing.expect(std.Io.Dir.path.isAbsolute(lint_files[3].abs_path));
+}
+
+test "allocLintFiles - prunes ignored directories without opening them" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+
+    var tmp_dir = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp_dir.cleanup();
+
+    try testing.createFiles(tmp_dir.dir, @constCast(&[_][]const u8{"src/keep.zig"}));
+
+    const ignored_dirs = [_][]const u8{
+        ".zig-cache",
+        "zig-out",
+        "zig-pkg",
+        "src/.zig-cache",
+    };
+
+    for (ignored_dirs) |dir_path| {
+        try tmp_dir.dir.createDirPath(std.testing.io, dir_path);
+        try tmp_dir.dir.setFilePermissions(std.testing.io, dir_path, .fromMode(0o000), .{});
+    }
+    defer for (ignored_dirs) |dir_path|
+        tmp_dir.dir.setFilePermissions(std.testing.io, dir_path, .default_dir, .{}) catch {};
+
+    const lint_files = try allocLintFiles(std.testing.io, tmp_dir.dir, null, std.testing.allocator);
+    defer {
+        for (lint_files) |*file| file.deinit(std.testing.allocator);
+        std.testing.allocator.free(lint_files);
+    }
+
+    try std.testing.expectEqual(1, lint_files.len);
 }
 
 test "allocLintFiles - with arg files" {
@@ -683,6 +725,7 @@ pub fn fileUriToAbsPath(
 }
 
 const Args = @import("Args.zig");
+const builtin = @import("builtin");
 const std = @import("std");
 const testing = @import("testing.zig");
 const zlinter = @import("./zlinter.zig");
