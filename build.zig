@@ -574,16 +574,15 @@ pub fn build(b: *std.Build) !void {
                 .optimize = .debug,
             }),
         }));
-        doc_build_run.addDirectoryArg(b.path("src/rules"));
+        const output_file = doc_build_run.addOutputFileArg("RULES.md");
+        inline for (builtin_rule_names) |enum_type_name|
+            doc_build_run.addFileArg(b.path("src/rules/" ++ enum_type_name ++ ".zig"));
 
-        const step = &doc_build_run.step;
-
-        var install_step = b.addInstallFileWithDir(
-            doc_build_run.addOutputFileArg("RULES.md"),
+        const install_step = b.addInstallFileWithDir(
+            output_file,
             .{ .custom = "../" },
             "RULES.md",
         );
-        install_step.step.dependOn(step);
 
         break :step &install_step.step;
     });
