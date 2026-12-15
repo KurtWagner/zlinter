@@ -167,8 +167,9 @@ test "isBuiltinCallNamed - rejects other builtin names" {
     try std.testing.expect(!isBuiltinCallNamed(tree, node, "@typeInfo"));
 }
 
-/// Unwraps pointers and optional nodes to the underlying node, this is useful
-/// when linting based on the underlying type of a field or argument.
+/// Unwraps pointers, optionals, error-handling, and grouped nodes to the
+/// underlying node, this is useful when linting based on the underlying type or
+/// expression of a field, declaration, or argument.
 ///
 /// For example if you want `?StructType` to be treated the same as `StructType`.
 pub fn unwrapNode(
@@ -181,6 +182,12 @@ pub fn unwrapNode(
         unwrap_pointer: bool = true,
         /// i.e., T.? => T
         unwrap_optional_unwrap: bool = true,
+        /// i.e., try T => T
+        unwrap_try: bool = false,
+        /// i.e., T catch fallback => T
+        unwrap_catch: bool = false,
+        /// i.e., (T) => T
+        unwrap_grouped: bool = false,
     },
 ) Ast.Node.Index {
     var current = node;
@@ -202,9 +209,47 @@ pub fn unwrapNode(
             => if (options.unwrap_pointer) {
                 current = tree.nodeData(current).extra_and_node.@"1";
             } else break,
+            .@"try" => if (options.unwrap_try) {
+                current = tree.nodeData(current).node;
+            } else break,
+            .@"catch" => if (options.unwrap_catch) {
+                current = tree.nodeData(current).node_and_node.@"0";
+            } else break,
+            .grouped_expression => if (options.unwrap_grouped) {
+                current = tree.nodeData(current).node_and_token.@"0";
+            } else break,
             else => break,
         };
     return current;
+}
+
+test "unwrapNode - unwraps try, catch, and grouped expressions when enabled" {
+    inline for (&.{
+        .{ "const x = try foo();", "foo()" },
+        .{ "const x = foo() catch return;", "foo()" },
+        .{ "const x = (foo());", "foo()" },
+        .{ "const x = (try (foo() catch |err| return err));", "foo()" },
+    }) |case| {
+        const source, const expected = case;
+        var tree = try Ast.parse(std.testing.allocator, source, .{ .mode = .zig });
+        defer tree.deinit(std.testing.allocator);
+
+        const var_decl_node = try testing.expectSingleNodeOfTag(tree, &.{.simple_var_decl});
+        const init_node = tree.fullVarDecl(var_decl_node).?.ast.init_node.unwrap().?;
+
+        // Unchanged with default options (try/catch/grouped disabled).
+        try std.testing.expectEqual(init_node, unwrapNode(tree, init_node, .{}));
+
+        const unwrapped = unwrapNode(tree, init_node, .{
+            .unwrap_optional = false,
+            .unwrap_pointer = false,
+            .unwrap_optional_unwrap = false,
+            .unwrap_try = true,
+            .unwrap_catch = true,
+            .unwrap_grouped = true,
+        });
+        try std.testing.expectEqualStrings(expected, tree.getNodeSource(unwrapped));
+    }
 }
 
 /// Returns true if two non-root nodes are overlapping.

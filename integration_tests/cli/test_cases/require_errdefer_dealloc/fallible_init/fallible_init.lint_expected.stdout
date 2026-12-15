@@ -1,0 +1,21 @@
+warning Missing `errdefer` cleanup [cli/test_cases/require_errdefer_dealloc/fallible_init/fallible_init.input.zig:28:5] require_errdefer_dealloc
+
+ 28 |     var resource = (try Resource.init(allocator));
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning Missing `errdefer` cleanup [cli/test_cases/require_errdefer_dealloc/fallible_init/fallible_init.input.zig:23:5] require_errdefer_dealloc
+
+ 23 |     var list = std.ArrayList(u8).initCapacity(allocator, 10) catch |err| return err;
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning Missing `errdefer` cleanup [cli/test_cases/require_errdefer_dealloc/fallible_init/fallible_init.input.zig:18:5] require_errdefer_dealloc
+
+ 18 |     var list: std.ArrayList(u8) = try .initCapacity(allocator, 10);
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning Missing `errdefer` cleanup [cli/test_cases/require_errdefer_dealloc/fallible_init/fallible_init.input.zig:13:5] require_errdefer_dealloc
+
+ 13 |     var list = try std.ArrayList(u8).initCapacity(allocator, 10);
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+x 4 warnings

@@ -1069,6 +1069,9 @@ fn resolveValueTypeTarget(
     if (!nodeBelongsToTree(tree, value_node)) return null;
     const node = ast.unwrapNode(tree, value_node, .{
         .unwrap_optional_unwrap = false,
+        .unwrap_try = true,
+        .unwrap_catch = true,
+        .unwrap_grouped = true,
     });
     if (!nodeBelongsToTree(tree, node)) return null;
 

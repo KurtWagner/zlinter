@@ -197,7 +197,15 @@ fn declRequiringCleanup(
     // `init` field or through an `init` or `initCapacity` call. I'm torn by
     // this as maybe this rule should just be pedantic with a block list
     // configuration as only those most pedantic would care about this rule?
-    const init_node = var_decl.ast.init_node.unwrap() orelse return null;
+    const raw_init_node = var_decl.ast.init_node.unwrap() orelse return null;
+    const init_node = zlinter.ast.unwrapNode(tree, raw_init_node, .{
+        .unwrap_optional = false,
+        .unwrap_pointer = false,
+        .unwrap_optional_unwrap = false,
+        .unwrap_try = true,
+        .unwrap_catch = true,
+        .unwrap_grouped = true,
+    });
     var call_buffer: [1]Ast.Node.Index = undefined;
     if (!switch (tree.nodeTag(init_node)) {
         // e.g., `ArrayList(u8).empty`
