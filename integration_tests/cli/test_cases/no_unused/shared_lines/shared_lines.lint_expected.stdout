@@ -1,0 +1,30 @@
+warning Unused declaration [cli/test_cases/no_unused/shared_lines/shared_lines.input.zig:1:28] no_unused
+
+ 1 | pub const keep_before = 1; const unused_after = 2;
+   |                            ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning Unused declaration [cli/test_cases/no_unused/shared_lines/shared_lines.input.zig:2:1] no_unused
+
+ 2 | const unused_before = 1; pub const keep_after = 2;
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning Unused declaration [cli/test_cases/no_unused/shared_lines/shared_lines.input.zig:3:24] no_unused
+
+ 3 | pub const S = struct { const unused_middle = 1; pub const keep_inside = 2; };
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning Unused declaration [cli/test_cases/no_unused/shared_lines/shared_lines.input.zig:4:37] no_unused
+
+ 4 | pub const keep_multiline_start = 1; fn unusedStartShared() void {
+   |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ 5 | }
+   | ^
+
+warning Unused declaration [cli/test_cases/no_unused/shared_lines/shared_lines.input.zig:6:1] no_unused
+
+ 6 | fn unusedEndShared() void {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ 7 | } pub const keep_multiline_end = 1;
+   | ^
+
+x 5 warnings

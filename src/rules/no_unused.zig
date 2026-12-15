@@ -184,17 +184,20 @@ fn declarationRemovalRange(
     const start = tree.tokenLocation(0, first_token);
     const end = tree.tokenLocation(0, last_token);
 
-    const start_newline: bool = if (first_token > 0)
-        tree.tokenLocation(0, first_token - 1).line < start.line
-    else
-        true;
+    const has_preceding_token_on_line = first_token > 0 and
+        tree.tokenLocation(0, first_token - 1).line == start.line;
 
-    const end_newline: bool = if (last_token + 1 < tree.tokens.len)
-        tree.tokenLocation(0, last_token + 1).line > end.line
-    else
-        true;
+    const has_following_token_on_line = last_token + 1 < tree.tokens.len and
+        tree.tokenTag(last_token + 1) != .eof and
+        tree.tokenLocation(0, last_token + 1).line == end.line;
 
-    const end_offset: usize = if (start_newline and end_newline) 1 else 0;
+    if (has_preceding_token_on_line or has_following_token_on_line)
+        return .{
+            .start = tree.tokenStart(first_token),
+            .end = tree.tokenStart(last_token) + tree.tokenSlice(last_token).len,
+        };
+
+    const end_offset: usize = if (end.line_end < tree.source.len) 1 else 0;
 
     return .{
         .start = start.line_start,
