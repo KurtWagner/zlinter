@@ -1,19 +1,16 @@
 //! Generates a rules zig file at build time that can be built into the linter.
 
 pub fn main(init: std.process.Init) !void {
-    var threaded: std.Io.Threaded = .init_single_threaded;
-    const io = threaded.io();
+    const io = init.io;
+    const arena = init.arena.allocator();
 
-    const gpa = init.gpa;
-
-    const args = try init.minimal.args.toSlice(init.arena.allocator());
+    const args = try init.minimal.args.toSlice(arena);
     if (args.len < 3) {
         fatal("Expected output path and at least one rule file argument", .{});
     }
 
     const output_file_path = args[1];
-    const file_names = try gpa.dupe([]const u8, args[2..]);
-    defer gpa.free(file_names);
+    const file_names = try arena.dupe([]const u8, args[2..]);
 
     var output_file = std.Io.Dir.cwd().createFile(io, output_file_path, .{}) catch |err| {
         fatal("Unable to open '{s}': {s}", .{ output_file_path, @errorName(err) });
@@ -33,8 +30,7 @@ pub fn main(init: std.process.Init) !void {
 
     var file_buffer: [2048]u8 = undefined;
 
-    var content: std.Io.Writer.Allocating = try .initCapacity(gpa, 1024 * 1024);
-    defer content.deinit();
+    var content: std.Io.Writer.Allocating = try .initCapacity(arena, 1024 * 1024);
 
     for (file_names) |file_name| {
         defer content.clearRetainingCapacity();
@@ -56,7 +52,7 @@ pub fn main(init: std.process.Init) !void {
         try writeFileDocComments(content.written(), &writer.interface);
         try writer.interface.writeByte('\n');
 
-        try writeFileRuleConfig(content.written(), gpa, &writer.interface);
+        try writeFileRuleConfig(content.written(), arena, &writer.interface);
     }
 
     try writer.interface.flush();
@@ -91,12 +87,10 @@ fn writeFileDocComments(content: []const u8, writer: anytype) !void {
     }
 }
 
-fn writeFileRuleConfig(content: []const u8, gpa: std.mem.Allocator, writer: anytype) !void {
-    const sentinel = try gpa.dupeSentinel(u8, content, 0);
-    defer gpa.free(sentinel);
+fn writeFileRuleConfig(content: []const u8, arena: std.mem.Allocator, writer: anytype) !void {
+    const sentinel = try arena.dupeSentinel(u8, content, 0);
 
-    var tree = try Ast.parse(gpa, sentinel, .{ .mode = .zig });
-    defer tree.deinit(gpa);
+    var tree = try Ast.parse(arena, sentinel, .{ .mode = .zig });
 
     try writer.writeAll("**Config options:**\n\n");
 
